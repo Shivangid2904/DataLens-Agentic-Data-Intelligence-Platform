@@ -537,3 +537,119 @@ export async function exportMatrixCSV(
     )
   }
 }
+
+// ── System Status & Health Schemas & Methods ────────────────────────────────
+
+export interface HealthResponse {
+  status: string
+  version: string
+  timestamp: string
+  models_loaded: boolean
+}
+
+export interface ComponentStatus {
+  status: 'ready' | 'connected' | 'available' | 'unavailable' | 'uninitialized' | 'lazy' | string
+  message?: string | null
+  details?: Record<string, unknown> | null
+}
+
+export interface ReadinessResponse {
+  status: 'ready' | 'degraded' | 'unready' | string
+  version: string
+  components: {
+    api?: ComponentStatus
+    database?: ComponentStatus
+    ollama?: ComponentStatus
+    embedding_model?: ComponentStatus
+    [key: string]: ComponentStatus | undefined
+  }
+  timestamp: string
+}
+
+export interface SystemStatusData {
+  health: HealthResponse
+  readiness: ReadinessResponse
+}
+
+/**
+ * Fetch liveness status from GET /api/health.
+ */
+export async function fetchHealth(
+  fetchFn: typeof fetch = fetch,
+): Promise<HealthResponse> {
+  try {
+    const res = await fetchFn(ENDPOINTS.health)
+    if (!res.ok) {
+      let detailMsg = `Failed to fetch system health: status ${res.status}`
+      try {
+        const errorJson = (await res.json()) as APIErrorDetail
+        detailMsg = errorJson.detail || errorJson.error || detailMsg
+      } catch {
+        // fallback
+      }
+      throw new APIError(detailMsg, res.status, detailMsg)
+    }
+    return (await res.json()) as HealthResponse
+  } catch (err) {
+    if (err instanceof APIError) throw err
+    throw new APIError(
+      'Unable to check system health. Backend may be offline.',
+      0,
+      String(err),
+    )
+  }
+}
+
+/**
+ * Fetch subsystem readiness information from GET /api/readiness.
+ * If backend returns HTTP 503 with structured readiness data (e.g. database down),
+ * the diagnostics payload is still returned so the UI can report specific subsystem status.
+ */
+export async function fetchReadiness(
+  fetchFn: typeof fetch = fetch,
+): Promise<ReadinessResponse> {
+  try {
+    const res = await fetchFn(ENDPOINTS.readiness)
+    if (!res.ok) {
+      if (res.status === 503) {
+        try {
+          const body = (await res.json()) as ReadinessResponse
+          if (body && typeof body === 'object' && body.components) {
+            return body
+          }
+        } catch {
+          // fall through
+        }
+      }
+      let detailMsg = `Failed to fetch system readiness: status ${res.status}`
+      try {
+        const errorJson = (await res.json()) as APIErrorDetail
+        detailMsg = errorJson.detail || errorJson.error || detailMsg
+      } catch {
+        // fallback
+      }
+      throw new APIError(detailMsg, res.status, detailMsg)
+    }
+    return (await res.json()) as ReadinessResponse
+  } catch (err) {
+    if (err instanceof APIError) throw err
+    throw new APIError(
+      'Unable to check system readiness. Backend may be offline.',
+      0,
+      String(err),
+    )
+  }
+}
+
+/**
+ * Fetch combined health and readiness diagnostic data.
+ */
+export async function fetchSystemStatus(
+  fetchFn: typeof fetch = fetch,
+): Promise<SystemStatusData> {
+  const [health, readiness] = await Promise.all([
+    fetchHealth(fetchFn),
+    fetchReadiness(fetchFn),
+  ])
+  return { health, readiness }
+}

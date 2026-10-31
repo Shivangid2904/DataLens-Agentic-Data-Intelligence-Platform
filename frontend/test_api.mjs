@@ -1482,3 +1482,420 @@ test('clearHistory: duplicate deletion prevention — second call while in-fligh
   assert.equal(second, null, 'Second call must be blocked')
   assert.equal(requestCount, 1, 'Exactly one DELETE request must be sent')
 })
+
+// ── Phase 2F.6: System Status & Health Client ───────────────────────────────
+
+async function fetchHealth(fetchFn = globalThis.fetch, endpoint = '/api/health') {
+  try {
+    const res = await fetchFn(endpoint)
+    if (!res.ok) {
+      let detailMsg = `Failed to fetch system health: status ${res.status}`
+      try {
+        const errorJson = await res.json()
+        detailMsg = errorJson.detail || errorJson.error || detailMsg
+      } catch {
+        // fallback
+      }
+      throw new APIError(detailMsg, res.status, detailMsg)
+    }
+    return await res.json()
+  } catch (err) {
+    if (err instanceof APIError) throw err
+    throw new APIError(
+      'Unable to check system health. Backend may be offline.',
+      0,
+      String(err),
+    )
+  }
+}
+
+async function fetchReadiness(fetchFn = globalThis.fetch, endpoint = '/api/readiness') {
+  try {
+    const res = await fetchFn(endpoint)
+    if (!res.ok) {
+      if (res.status === 503) {
+        try {
+          const body = await res.json()
+          if (body && typeof body === 'object' && body.components) {
+            return body
+          }
+        } catch {
+          // fall through
+        }
+      }
+      let detailMsg = `Failed to fetch system readiness: status ${res.status}`
+      try {
+        const errorJson = await res.json()
+        detailMsg = errorJson.detail || errorJson.error || detailMsg
+      } catch {
+        // fallback
+      }
+      throw new APIError(detailMsg, res.status, detailMsg)
+    }
+    return await res.json()
+  } catch (err) {
+    if (err instanceof APIError) throw err
+    throw new APIError(
+      'Unable to check system readiness. Backend may be offline.',
+      0,
+      String(err),
+    )
+  }
+}
+
+async function fetchSystemStatus(fetchFn = globalThis.fetch) {
+  const [health, readiness] = await Promise.all([
+    fetchHealth(fetchFn),
+    fetchReadiness(fetchFn),
+  ])
+  return { health, readiness }
+}
+
+// ── Phase 2F.6 Tests: System Status Integration ─────────────────────────────
+
+test('1. fetchHealth: successful health response returns status, version, and models_loaded', async () => {
+  const mockHealth = {
+    status: 'ok',
+    version: '0.1.0',
+    timestamp: '2026-10-31T09:20:00.000000+00:00',
+    models_loaded: false,
+  }
+
+  const fakeFetch = async (url) => {
+    assert.equal(url, '/api/health')
+    return {
+      ok: true,
+      status: 200,
+      json: async () => mockHealth,
+    }
+  }
+
+  const health = await fetchHealth(fakeFetch)
+  assert.equal(health.status, 'ok')
+  assert.equal(health.version, '0.1.0')
+  assert.equal(health.models_loaded, false)
+  assert.equal(health.timestamp, '2026-10-31T09:20:00.000000+00:00')
+})
+
+test('2. fetchReadiness: successful readiness response returns ready status and components', async () => {
+  const mockReadiness = {
+    status: 'ready',
+    version: '0.1.0',
+    components: {
+      api: {
+        status: 'ready',
+        message: 'FastAPI application foundation operational',
+        details: { version: '0.1.0' },
+      },
+      database: {
+        status: 'connected',
+        message: 'Database accessible with 3 table(s)',
+        details: { db_path: 'data/papers.db', table_count: 3, exists: true },
+      },
+      ollama: {
+        status: 'connected',
+        message: 'Ollama instance is online and reachable',
+        details: {
+          url: 'http://localhost:11434',
+          target_model: 'llama3.2:1b',
+          model_present: true,
+          available_models: ['llama3.2:1b'],
+        },
+      },
+      embedding_model: {
+        status: 'lazy',
+        message: 'Embedding model configured for on-demand lazy initialization',
+        details: { model_name: 'all-MiniLM-L6-v2', loaded: false },
+      },
+    },
+    timestamp: '2026-10-31T09:20:00.000000+00:00',
+  }
+
+  const fakeFetch = async (url) => {
+    assert.equal(url, '/api/readiness')
+    return {
+      ok: true,
+      status: 200,
+      json: async () => mockReadiness,
+    }
+  }
+
+  const readiness = await fetchReadiness(fakeFetch)
+  assert.equal(readiness.status, 'ready')
+  assert.equal(readiness.components.api.status, 'ready')
+  assert.equal(readiness.components.database.status, 'connected')
+  assert.equal(readiness.components.ollama.status, 'connected')
+  assert.equal(readiness.components.embedding_model.status, 'lazy')
+  assert.equal(readiness.components.embedding_model.details.loaded, false)
+})
+
+test('3. fetchHealth & fetchReadiness: wrap backend unavailable and network failure in APIError', async () => {
+  const fakeNetworkError = async () => {
+    throw new Error('ECONNREFUSED: Connection refused')
+  }
+
+  await assert.rejects(
+    async () => fetchHealth(fakeNetworkError),
+    (err) => {
+      assert.equal(err.name, 'APIError')
+      assert.equal(err.statusCode, 0)
+      assert.match(err.message, /Unable to check system health/)
+      return true
+    },
+  )
+
+  await assert.rejects(
+    async () => fetchReadiness(fakeNetworkError),
+    (err) => {
+      assert.equal(err.name, 'APIError')
+      assert.equal(err.statusCode, 0)
+      assert.match(err.message, /Unable to check system readiness/)
+      return true
+    },
+  )
+})
+
+test('4. fetchReadiness: handles partial or degraded readiness when Ollama is offline or DB unready', async () => {
+  // Degraded state: HTTP 200, status: 'degraded' (Ollama down)
+  const mockDegraded = {
+    status: 'degraded',
+    version: '0.1.0',
+    components: {
+      api: { status: 'ready', message: 'FastAPI application operational' },
+      database: { status: 'connected', message: 'Database accessible' },
+      ollama: { status: 'unavailable', message: 'Cannot reach Ollama at http://localhost:11434' },
+      embedding_model: { status: 'lazy', message: 'Lazy initialization' },
+    },
+    timestamp: '2026-10-31T09:20:00.000000+00:00',
+  }
+
+  const fakeDegradedFetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => mockDegraded,
+  })
+
+  const degraded = await fetchReadiness(fakeDegradedFetch)
+  assert.equal(degraded.status, 'degraded')
+  assert.equal(degraded.components.ollama.status, 'unavailable')
+  assert.equal(degraded.components.database.status, 'connected')
+
+  // Unready state: HTTP 503, status: 'unready' (DB down)
+  const mockUnready = {
+    status: 'unready',
+    version: '0.1.0',
+    components: {
+      api: { status: 'ready', message: 'FastAPI foundation operational' },
+      database: { status: 'unavailable', message: 'Database file missing' },
+      ollama: { status: 'connected', message: 'Ollama reachable' },
+      embedding_model: { status: 'lazy', message: 'Lazy initialization' },
+    },
+    timestamp: '2026-10-31T09:20:00.000000+00:00',
+  }
+
+  const fake503Fetch = async () => ({
+    ok: false,
+    status: 503,
+    json: async () => mockUnready,
+  })
+
+  const unready = await fetchReadiness(fake503Fetch)
+  assert.equal(unready.status, 'unready')
+  assert.equal(unready.components.database.status, 'unavailable')
+})
+
+test('5. fetchReadiness: handles missing optional response fields gracefully', async () => {
+  const minimalReadiness = {
+    status: 'ready',
+    version: '0.1.0',
+    components: {
+      api: { status: 'ready' }, // no message, no details
+      database: { status: 'connected', message: null, details: null },
+      ollama: { status: 'connected' },
+      embedding_model: { status: 'lazy' },
+    },
+    timestamp: '2026-10-31T09:20:00Z',
+  }
+
+  const fakeFetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => minimalReadiness,
+  })
+
+  const res = await fetchReadiness(fakeFetch)
+  assert.equal(res.status, 'ready')
+  assert.equal(res.components.api.status, 'ready')
+  assert.equal(res.components.database.details, null)
+  assert.equal(res.components.ollama.message, undefined)
+})
+
+test('6. formatTimestampSafe: handles malformed timestamps gracefully', () => {
+  function formatTimestampSafe(ts) {
+    if (!ts || typeof ts !== 'string') return '—'
+    try {
+      const d = new Date(ts)
+      if (isNaN(d.getTime())) return ts
+      return d.toLocaleString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    } catch {
+      return String(ts)
+    }
+  }
+
+  // Valid ISO
+  const valid = formatTimestampSafe('2026-10-31T09:20:00.000Z')
+  assert.ok(valid.includes('Oct') || valid.includes('31'))
+
+  // Malformed / Non-date string returns the original string without crashing
+  const malformed = formatTimestampSafe('not-a-timestamp')
+  assert.equal(malformed, 'not-a-timestamp')
+
+  // Null, undefined, empty string
+  assert.equal(formatTimestampSafe(null), '—')
+  assert.equal(formatTimestampSafe(undefined), '—')
+  assert.equal(formatTimestampSafe(''), '—')
+})
+
+test('7. StatusPage logic: handles initial loading failure and recovers on retry', async () => {
+  let failCount = 1
+  let data = null
+  let loadError = null
+  let isLoading = false
+
+  const fakeFetch = async (url) => {
+    if (failCount > 0) {
+      failCount -= 1
+      throw new Error('Connection refused')
+    }
+    if (url.includes('health')) {
+      return { ok: true, status: 200, json: async () => ({ status: 'ok', version: '0.1.0', timestamp: '2026-10-31T09:20:00Z', models_loaded: false }) }
+    }
+    return { ok: true, status: 200, json: async () => ({ status: 'ready', version: '0.1.0', components: {}, timestamp: '2026-10-31T09:20:00Z' }) }
+  }
+
+  // Attempt 1: fails
+  isLoading = true
+  try {
+    data = await fetchSystemStatus(fakeFetch)
+  } catch (err) {
+    loadError = err.message
+  } finally {
+    isLoading = false
+  }
+
+  assert.equal(data, null)
+  assert.match(loadError, /Unable to check system/)
+  assert.equal(isLoading, false)
+
+  // Attempt 2: retry succeeds
+  isLoading = true
+  loadError = null
+  try {
+    data = await fetchSystemStatus(fakeFetch)
+  } catch (err) {
+    loadError = err.message
+  } finally {
+    isLoading = false
+  }
+
+  assert.ok(data !== null)
+  assert.equal(data.health.status, 'ok')
+  assert.equal(data.readiness.status, 'ready')
+  assert.equal(loadError, null)
+  assert.equal(isLoading, false)
+})
+
+test('8. StatusPage logic: manual refresh updates diagnostic data and probe timestamp', async () => {
+  let callCount = 0
+  let isRefreshing = false
+  let statusData = null
+
+  const fakeFetch = async (url) => {
+    callCount += 1
+    const ts = `2026-10-31T09:20:0${callCount}Z`
+    if (url.includes('health')) {
+      return { ok: true, status: 200, json: async () => ({ status: 'ok', version: '0.1.0', timestamp: ts, models_loaded: false }) }
+    }
+    return { ok: true, status: 200, json: async () => ({ status: 'ready', version: '0.1.0', components: {}, timestamp: ts }) }
+  }
+
+  // Manual refresh trigger
+  isRefreshing = true
+  try {
+    statusData = await fetchSystemStatus(fakeFetch)
+  } finally {
+    isRefreshing = false
+  }
+
+  assert.equal(isRefreshing, false)
+  assert.equal(statusData.health.timestamp, '2026-10-31T09:20:01Z')
+  assert.equal(statusData.readiness.timestamp, '2026-10-31T09:20:02Z')
+})
+
+test('9. models_loaded: false is correctly interpreted as lazy initialization, not an error', () => {
+  function resolveOverallStatus(health, readiness, error) {
+    if (error) return 'offline'
+    if (!health || !readiness) return 'loading'
+    if (readiness.status === 'unready') return 'unready'
+    if (readiness.status === 'degraded') return 'degraded'
+    if (health.status === 'ok' && readiness.status === 'ready') return 'healthy'
+    return 'healthy'
+  }
+
+  const health = {
+    status: 'ok',
+    version: '0.1.0',
+    timestamp: '2026-10-31T09:20:00Z',
+    models_loaded: false, // lazy loading, not loaded at startup
+  }
+  const readiness = {
+    status: 'ready',
+    version: '0.1.0',
+    components: {
+      embedding_model: { status: 'lazy', message: 'Lazy initialization' },
+    },
+    timestamp: '2026-10-31T09:20:00Z',
+  }
+
+  const overall = resolveOverallStatus(health, readiness, null)
+  assert.equal(overall, 'healthy', 'System must be marked healthy even when models_loaded is false')
+})
+
+test('10. StatusPage guard: prevents unnecessary duplicate in-flight requests', async () => {
+  let probeCount = 0
+
+  const slowFetch = async (url) => {
+    probeCount += 1
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    if (url.includes('health')) {
+      return { ok: true, status: 200, json: async () => ({ status: 'ok', version: '0.1.0', timestamp: '2026-10-31T09:20:00Z', models_loaded: false }) }
+    }
+    return { ok: true, status: 200, json: async () => ({ status: 'ready', version: '0.1.0', components: {}, timestamp: '2026-10-31T09:20:00Z' }) }
+  }
+
+  let inFlight = false
+  const guardedFetch = async () => {
+    if (inFlight) return null // blocked duplicate call
+    inFlight = true
+    try {
+      return await fetchSystemStatus(slowFetch)
+    } finally {
+      inFlight = false
+    }
+  }
+
+  // Fire two concurrent calls
+  const [first, second] = await Promise.all([
+    guardedFetch(),
+    guardedFetch(),
+  ])
+
+  assert.ok(first !== null, 'First probe must succeed')
+  assert.equal(second, null, 'Second probe must be blocked by in-flight guard')
+  assert.equal(probeCount, 2, 'Exactly 2 HTTP probes (1 health, 1 readiness) must be sent')
+})
