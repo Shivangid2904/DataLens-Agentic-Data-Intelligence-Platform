@@ -538,6 +538,128 @@ export async function exportMatrixCSV(
   }
 }
 
+// ── Field-Level Provenance Schemas & Methods ─────────────────────────────────
+
+/**
+ * Canonical mapping from 10 frontend matrix display field labels to backend
+ * extraction provenance field_name identifiers stored in SQLite `field_provenance`.
+ * Backend uses lowercase snake_case identifiers (e.g. 'research_objective', 'hardware_sensors').
+ */
+export const MATRIX_FIELD_TO_PROVENANCE_KEY: Record<string, string> = {
+  'Title': 'title',
+  'Authors': 'authors',
+  'Year': 'year',
+  'Research Objective': 'research_objective',
+  'Methodology': 'methodology',
+  'Dataset': 'dataset',
+  'Hardware/Sensors': 'hardware_sensors',
+  'Key Metrics': 'key_metrics',
+  'Limitations': 'limitations',
+  'Extraction Timestamp': 'extraction_timestamp',
+}
+
+/**
+ * Normalizes a display field or backend field identifier into a canonical
+ * lowercase snake_case key for robust comparison.
+ */
+export function normalizeProvenanceFieldKey(fieldName: string): string {
+  const trimmed = fieldName.trim()
+  if (MATRIX_FIELD_TO_PROVENANCE_KEY[trimmed]) {
+    return MATRIX_FIELD_TO_PROVENANCE_KEY[trimmed]
+  }
+  return trimmed
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+}
+
+/**
+ * Check if a provenance record span belongs to the given display field name.
+ * Robust against casing, spaces, slashes, and underscores.
+ */
+export function isSpanForField(spanFieldName: string, targetDisplayField: string): boolean {
+  if (!spanFieldName || !targetDisplayField) return false
+  const targetKey = normalizeProvenanceFieldKey(targetDisplayField)
+  const spanKey = normalizeProvenanceFieldKey(spanFieldName)
+  return targetKey === spanKey || spanFieldName.trim().toLowerCase() === targetDisplayField.trim().toLowerCase()
+}
+
+/**
+ * Build the provenance URL for a specific document.
+ * This is a function (not a static ENDPOINTS entry) because it includes
+ * a dynamic path segment that cannot be represented in the `as const` map.
+ */
+export const provenanceUrl = (documentId: string): string =>
+  `${API_BASE_URL}/api/documents/${documentId}/provenance`
+
+/**
+ * A single field-level provenance span as returned by
+ * GET /api/documents/{document_id}/provenance.
+ * Mirrors FieldProvenanceSpan Pydantic schema exactly.
+ */
+export interface FieldProvenanceSpan {
+  /** Canonical field name (e.g. 'title', 'methodology') */
+  field_name: string
+  /** 1-indexed physical PDF page number */
+  page_number: number
+  /** Verbatim quote from the source PDF; null when unavailable */
+  verbatim_quote: string | null
+}
+
+/**
+ * Full response from GET /api/documents/{document_id}/provenance.
+ * Mirrors DocumentProvenanceResponse Pydantic schema exactly.
+ */
+export interface DocumentProvenanceResponse {
+  document_id: string
+  filename: string
+  provenance_records: FieldProvenanceSpan[]
+  total_records: number
+  /**
+   * 'available'       – spans exist for this document
+   * 'no_spans_stored' – extraction exists but no spans were preserved
+   * 'unextracted'     – document registered but never extracted
+   */
+  provenance_status: 'available' | 'no_spans_stored' | 'unextracted' | string
+  /** Explanatory text when provenance is unavailable; null when available */
+  limitations: string | null
+}
+
+/**
+ * Fetch field-level provenance for a registered document.
+ * HTTP 200 is always returned for valid document IDs regardless of status.
+ * HTTP 404 is returned for unknown document IDs.
+ */
+export async function fetchProvenance(
+  documentId: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<DocumentProvenanceResponse> {
+  if (!documentId || !documentId.trim()) {
+    throw new APIError('Document ID must not be blank.', 400)
+  }
+  try {
+    const res = await fetchFn(provenanceUrl(documentId))
+    if (!res.ok) {
+      let detailMsg = `Failed to fetch provenance: status ${res.status}`
+      try {
+        const errorJson = (await res.json()) as APIErrorDetail
+        detailMsg = errorJson.detail || errorJson.error || detailMsg
+      } catch {
+        // fallback
+      }
+      throw new APIError(detailMsg, res.status, detailMsg)
+    }
+    return (await res.json()) as DocumentProvenanceResponse
+  } catch (err) {
+    if (err instanceof APIError) throw err
+    throw new APIError(
+      'Unable to load field provenance. Backend may be offline.',
+      0,
+      String(err),
+    )
+  }
+}
+
 // ── System Status & Health Schemas & Methods ────────────────────────────────
 
 export interface HealthResponse {

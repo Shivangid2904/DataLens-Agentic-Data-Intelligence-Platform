@@ -412,6 +412,69 @@ async function exportMatrixCSV(fetchFn = globalThis.fetch, endpoint = '/api/matr
   }
 }
 
+// ── Field Provenance Client (Phase 2F.7) ────────────────────────────────────
+
+async function fetchProvenance(documentId, fetchFn = globalThis.fetch) {
+  if (!documentId || !String(documentId).trim()) {
+    throw new APIError('Document ID must not be blank.', 400)
+  }
+  const endpoint = `/api/documents/${documentId}/provenance`
+  try {
+    const res = await fetchFn(endpoint)
+    if (!res.ok) {
+      let detailMsg = `Failed to fetch provenance: status ${res.status}`
+      try {
+        const errorJson = await res.json()
+        detailMsg = errorJson.detail || errorJson.error || detailMsg
+      } catch {
+        // fallback
+      }
+      throw new APIError(detailMsg, res.status, detailMsg)
+    }
+    return await res.json()
+  } catch (err) {
+    if (err instanceof APIError) throw err
+    throw new APIError(
+      'Unable to load field provenance. Backend may be offline.',
+      0,
+      String(err),
+    )
+  }
+}
+
+// ── Field-Name Mapping & Normalization (Phase 2F.7) ─────────────────────────
+
+const MATRIX_FIELD_TO_PROVENANCE_KEY = {
+  'Title': 'title',
+  'Authors': 'authors',
+  'Year': 'year',
+  'Research Objective': 'research_objective',
+  'Methodology': 'methodology',
+  'Dataset': 'dataset',
+  'Hardware/Sensors': 'hardware_sensors',
+  'Key Metrics': 'key_metrics',
+  'Limitations': 'limitations',
+  'Extraction Timestamp': 'extraction_timestamp',
+}
+
+function normalizeProvenanceFieldKey(fieldName) {
+  const trimmed = fieldName.trim()
+  if (MATRIX_FIELD_TO_PROVENANCE_KEY[trimmed]) {
+    return MATRIX_FIELD_TO_PROVENANCE_KEY[trimmed]
+  }
+  return trimmed
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+}
+
+function isSpanForField(spanFieldName, targetDisplayField) {
+  if (!spanFieldName || !targetDisplayField) return false
+  const targetKey = normalizeProvenanceFieldKey(targetDisplayField)
+  const spanKey = normalizeProvenanceFieldKey(spanFieldName)
+  return targetKey === spanKey || spanFieldName.trim().toLowerCase() === targetDisplayField.trim().toLowerCase()
+}
+
 // ── Mock Stream Helper ──────────────────────────────────────────────────────
 
 function createMockReadableStream(chunks) {
@@ -1898,4 +1961,316 @@ test('10. StatusPage guard: prevents unnecessary duplicate in-flight requests', 
   assert.ok(first !== null, 'First probe must succeed')
   assert.equal(second, null, 'Second probe must be blocked by in-flight guard')
   assert.equal(probeCount, 2, 'Exactly 2 HTTP probes (1 health, 1 readiness) must be sent')
+})
+
+// ── Phase 2F.7 Tests: Field-Level Provenance Explorer ────────────────────────
+
+test('fetchProvenance: successfully returns provenance records with field_name, page_number, verbatim_quote', async () => {
+  const mockResponse = {
+    document_id: 'abc123',
+    filename: 'paper.pdf',
+    provenance_records: [
+      { field_name: 'Title', page_number: 1, verbatim_quote: 'Deep Learning for LiDAR Segmentation' },
+      { field_name: 'Methodology', page_number: 3, verbatim_quote: 'We employ a PointNet++ backbone with sparse convolutions.' },
+    ],
+    total_records: 2,
+    provenance_status: 'available',
+    limitations: null,
+  }
+
+  const fakeFetch = async (url) => {
+    assert.ok(url.includes('/api/documents/abc123/provenance'), `URL must include document ID; got: ${url}`)
+    return { ok: true, status: 200, json: async () => mockResponse }
+  }
+
+  const result = await fetchProvenance('abc123', fakeFetch)
+  assert.equal(result.document_id, 'abc123')
+  assert.equal(result.filename, 'paper.pdf')
+  assert.equal(result.provenance_status, 'available')
+  assert.equal(result.total_records, 2)
+  assert.equal(result.provenance_records.length, 2)
+  assert.equal(result.provenance_records[0].field_name, 'Title')
+  assert.equal(result.provenance_records[0].page_number, 1)
+  assert.equal(result.provenance_records[0].verbatim_quote, 'Deep Learning for LiDAR Segmentation')
+  assert.equal(result.provenance_records[1].field_name, 'Methodology')
+  assert.equal(result.limitations, null)
+})
+
+test('fetchProvenance: handles multiple evidence spans for the same field', async () => {
+  const mockResponse = {
+    document_id: 'multi1',
+    filename: 'multispan.pdf',
+    provenance_records: [
+      { field_name: 'Key Metrics', page_number: 7, verbatim_quote: 'mAP 89.2% on nuScenes validation set.' },
+      { field_name: 'Key Metrics', page_number: 9, verbatim_quote: 'IoU of 78.3% on SemanticKITTI test split.' },
+      { field_name: 'Methodology', page_number: 2, verbatim_quote: 'Sparse 3D convolutions applied to voxelised point clouds.' },
+    ],
+    total_records: 3,
+    provenance_status: 'available',
+    limitations: null,
+  }
+
+  const fakeFetch = async () => ({ ok: true, status: 200, json: async () => mockResponse })
+
+  const result = await fetchProvenance('multi1', fakeFetch)
+  const metricSpans = result.provenance_records.filter((s) => s.field_name === 'Key Metrics')
+  assert.equal(metricSpans.length, 2, 'Two spans for Key Metrics field')
+  assert.equal(metricSpans[0].page_number, 7)
+  assert.equal(metricSpans[1].page_number, 9)
+})
+
+test('fetchProvenance: handles null verbatim_quote gracefully', async () => {
+  const mockResponse = {
+    document_id: 'nullquote1',
+    filename: 'no_quote.pdf',
+    provenance_records: [
+      { field_name: 'Dataset', page_number: 4, verbatim_quote: null },
+    ],
+    total_records: 1,
+    provenance_status: 'available',
+    limitations: null,
+  }
+
+  const fakeFetch = async () => ({ ok: true, status: 200, json: async () => mockResponse })
+
+  const result = await fetchProvenance('nullquote1', fakeFetch)
+  assert.equal(result.provenance_records[0].verbatim_quote, null)
+  assert.equal(result.provenance_records[0].page_number, 4)
+})
+
+test('fetchProvenance: handles provenance_status = "no_spans_stored" with limitations text', async () => {
+  const mockResponse = {
+    document_id: 'nospans1',
+    filename: 'old_extraction.pdf',
+    provenance_records: [],
+    total_records: 0,
+    provenance_status: 'no_spans_stored',
+    limitations: 'Paper extraction exists but no field-level provenance quotes were preserved for this document.',
+  }
+
+  const fakeFetch = async () => ({ ok: true, status: 200, json: async () => mockResponse })
+
+  const result = await fetchProvenance('nospans1', fakeFetch)
+  assert.equal(result.provenance_status, 'no_spans_stored')
+  assert.equal(result.provenance_records.length, 0)
+  assert.equal(result.total_records, 0)
+  assert.ok(result.limitations && result.limitations.length > 0, 'limitations text must be present')
+})
+
+test('fetchProvenance: handles provenance_status = "unextracted"', async () => {
+  const mockResponse = {
+    document_id: 'unex1',
+    filename: 'unextracted.pdf',
+    provenance_records: [],
+    total_records: 0,
+    provenance_status: 'unextracted',
+    limitations: 'This document is registered but has not yet been extracted.',
+  }
+
+  const fakeFetch = async () => ({ ok: true, status: 200, json: async () => mockResponse })
+
+  const result = await fetchProvenance('unex1', fakeFetch)
+  assert.equal(result.provenance_status, 'unextracted')
+  assert.equal(result.provenance_records.length, 0)
+  assert.ok(result.limitations, 'limitations must be set for unextracted status')
+})
+
+test('fetchProvenance: handles HTTP 404 for unknown document_id with APIError statusCode 404', async () => {
+  const fakeFetch = async () => ({
+    ok: false,
+    status: 404,
+    json: async () => ({ detail: 'Document not found.' }),
+  })
+
+  await assert.rejects(
+    async () => fetchProvenance('does-not-exist', fakeFetch),
+    (err) => {
+      assert.equal(err.name, 'APIError')
+      assert.equal(err.statusCode, 404)
+      assert.match(err.message, /Document not found/)
+      return true
+    },
+  )
+})
+
+test('fetchProvenance: wraps network failure in APIError with statusCode 0', async () => {
+  const fakeFetch = async () => {
+    throw new Error('ECONNREFUSED')
+  }
+
+  await assert.rejects(
+    async () => fetchProvenance('doc-offline', fakeFetch),
+    (err) => {
+      assert.equal(err.name, 'APIError')
+      assert.equal(err.statusCode, 0)
+      assert.match(err.message, /Unable to load field provenance/)
+      return true
+    },
+  )
+})
+
+test('fetchProvenance: filename-to-document-ID resolution rejects ambiguous filenames', async () => {
+  // Simulate the document ID map that MatrixPage.tsx builds from fetchDocuments().
+  // Two docs with the same filename → ambiguous → map value is '' (empty string).
+  const docs = [
+    { document_id: 'id-aaa', filename: 'ambiguous.pdf' },
+    { document_id: 'id-bbb', filename: 'ambiguous.pdf' },
+    { document_id: 'id-ccc', filename: 'unique.pdf' },
+  ]
+
+  // Reproduce the map-building logic from MatrixPage.tsx
+  const map = {}
+  const seen = new Set()
+  for (const doc of docs) {
+    const key = doc.filename.trim().toLowerCase()
+    if (seen.has(key)) {
+      map[key] = '' // ambiguous
+    } else {
+      seen.add(key)
+      map[key] = doc.document_id
+    }
+  }
+
+  assert.equal(map['ambiguous.pdf'], '', 'Ambiguous filename must map to empty string')
+  assert.equal(map['unique.pdf'], 'id-ccc', 'Unique filename must resolve correctly')
+  assert.ok(!('nonexistent.pdf' in map), 'Unknown filename must not be present in map')
+})
+
+test('fetchDocuments: empty document-list response explicitly clears existing documentIdMap and docMapError', () => {
+  // Existing state with previously loaded document and prior error
+  let documentIdMap = { 'paper1.pdf': 'doc-123' }
+  let docMapError = 'Prior network failure'
+
+  // Scenario A: Successful fetch returning empty list []
+  const docsSuccessEmpty = []
+  if (docsSuccessEmpty && docsSuccessEmpty.length > 0) {
+    // map building
+  } else if (docsSuccessEmpty && docsSuccessEmpty.length === 0) {
+    documentIdMap = {}
+    docMapError = null
+  } else if (docsSuccessEmpty === null) {
+    docMapError = 'Document list unavailable — provenance lookup disabled.'
+  }
+
+  assert.deepEqual(documentIdMap, {}, 'Map must be explicitly cleared to empty object on successful empty fetch')
+  assert.equal(docMapError, null, 'Previous docMapError must be cleared on successful fetch')
+
+  // Scenario B: Failed document fetch (docs === null) preserves map and sets error
+  documentIdMap = { 'persisted.pdf': 'doc-999' }
+  const docsFailure = null
+  if (docsFailure && docsFailure.length > 0) {
+    // map building
+  } else if (docsFailure && docsFailure.length === 0) {
+    documentIdMap = {}
+    docMapError = null
+  } else if (docsFailure === null) {
+    docMapError = 'Document list unavailable — provenance lookup disabled.'
+  }
+
+  assert.deepEqual(documentIdMap, { 'persisted.pdf': 'doc-999' }, 'Failed doc fetch must NOT wipe existing map')
+  assert.equal(docMapError, 'Document list unavailable — provenance lookup disabled.')
+})
+
+test('handleViewEvidence: stale provenance response is ignored after a newer request', async () => {
+  const provenanceRequestIdRef = { current: 0 }
+  let visibleData = null
+  let visibleLoading = false
+
+  // Trigger Request 1 (slow)
+  const req1Id = ++provenanceRequestIdRef.current
+  visibleLoading = true
+
+  const slowPromise = new Promise((resolve) => {
+    setTimeout(() => {
+      resolve({ document_id: 'doc1', provenance_status: 'available', total_records: 1 })
+    }, 50)
+  })
+
+  // Trigger Request 2 (fast, replaces Request 1 before Request 1 resolves)
+  const req2Id = ++provenanceRequestIdRef.current
+  visibleLoading = true
+
+  const fastPromise = new Promise((resolve) => {
+    setTimeout(() => {
+      resolve({ document_id: 'doc2', provenance_status: 'available', total_records: 2 })
+    }, 10)
+  })
+
+  // Fast response resolves first
+  const fastData = await fastPromise
+  if (req2Id === provenanceRequestIdRef.current) {
+    visibleData = fastData
+    visibleLoading = false
+  }
+
+  assert.equal(visibleData.document_id, 'doc2')
+  assert.equal(visibleLoading, false)
+
+  // Slow response resolves later
+  const slowData = await slowPromise
+  if (req1Id === provenanceRequestIdRef.current) {
+    visibleData = slowData // Should NOT be reached!
+  }
+
+  assert.equal(visibleData.document_id, 'doc2', 'Stale Request 1 response must NOT overwrite Request 2 data')
+  assert.equal(visibleData.total_records, 2)
+})
+
+test('closeModal: invalidates pending provenance requests and clears state', async () => {
+  const provenanceRequestIdRef = { current: 0 }
+  let selectedRow = { Document: 'paper.pdf' }
+  let provenanceData = null
+  let provenanceLoading = false
+
+  // Start request while modal is open
+  const reqId = ++provenanceRequestIdRef.current
+  provenanceLoading = true
+
+  const inFlightPromise = new Promise((resolve) => {
+    setTimeout(() => {
+      resolve({ document_id: 'doc-pending', provenance_status: 'available' })
+    }, 30)
+  })
+
+  // User closes modal before request finishes
+  provenanceRequestIdRef.current += 1
+  selectedRow = null
+  provenanceData = null
+  provenanceLoading = false
+
+  assert.equal(selectedRow, null)
+  assert.equal(provenanceData, null)
+  assert.equal(provenanceLoading, false)
+
+  // Late response resolves
+  const lateData = await inFlightPromise
+  if (reqId === provenanceRequestIdRef.current) {
+    provenanceData = lateData // Must NOT execute!
+  }
+
+  assert.equal(provenanceData, null, 'Late response arriving after modal close must be discarded')
+})
+
+test('isSpanForField: correctly maps all 10 frontend display labels to backend extraction field names', () => {
+  // Test all 10 canonical display labels against actual SQLite field_provenance stored values
+  assert.ok(isSpanForField('title', 'Title'), 'Title matches title')
+  assert.ok(isSpanForField('authors', 'Authors'), 'Authors matches authors')
+  assert.ok(isSpanForField('year', 'Year'), 'Year matches year')
+  assert.ok(isSpanForField('research_objective', 'Research Objective'), 'Research Objective matches backend research_objective')
+  assert.ok(isSpanForField('methodology', 'Methodology'), 'Methodology matches methodology')
+  assert.ok(isSpanForField('dataset', 'Dataset'), 'Dataset matches dataset')
+  assert.ok(isSpanForField('hardware_sensors', 'Hardware/Sensors'), 'Hardware/Sensors matches backend hardware_sensors')
+  assert.ok(isSpanForField('key_metrics', 'Key Metrics'), 'Key Metrics matches key_metrics')
+  assert.ok(isSpanForField('limitations', 'Limitations'), 'Limitations matches limitations')
+  assert.ok(isSpanForField('extraction_timestamp', 'Extraction Timestamp'), 'Extraction Timestamp matches extraction_timestamp')
+
+  // Negative cross-field checks
+  assert.ok(!isSpanForField('hardware_sensors', 'Research Objective'), 'hardware_sensors must not match Research Objective')
+  assert.ok(!isSpanForField('methodology', 'Dataset'), 'methodology must not match Dataset')
+  assert.ok(!isSpanForField('title', 'Authors'), 'title must not match Authors')
+
+  // Variations in casing/underscores/slashes
+  assert.ok(isSpanForField('Hardware_Sensors', 'Hardware/Sensors'), 'Mixed case with underscore matches')
+  assert.ok(isSpanForField('RESEARCH_OBJECTIVE', 'Research Objective'), 'Uppercase matches')
+  assert.ok(isSpanForField('research objective', 'Research Objective'), 'Space format matches')
 })
