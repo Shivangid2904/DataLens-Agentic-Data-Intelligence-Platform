@@ -1,7 +1,7 @@
 # DataLens — Rebuild Roadmap (13 Stages)
 
-> **Current Position:** Stage 1 Completed | Stage 2 In Progress (Awaiting Review) | Stages 3–13 Planned
-> **Repository Strategy:** In-place transformation directly on `main` (existing IntelliAsk history preserved in Git; data/code backups stored externally).
+> **Current Position:** Stages 1–3 Completed | Stages 4–13 Planned
+> **Repository Strategy:** In-place transformation directly on `main` (existing IntelliAsk history preserved in Git; data/code/audit backups stored externally).
 
 ---
 
@@ -10,8 +10,8 @@
 | Stage | Name | Status |
 |---|---|---|
 | 1 | Git safeguards, backups and repository audit | **Completed** |
-| 2 | README and project documentation | **In Progress** |
-| 3 | Repository restructuring | **Planned** |
+| 2 | README and project documentation | **Completed** |
+| 3 | Repository restructuring | **Completed** |
 | 4 | Docker infrastructure | **Planned** |
 | 5 | PostgreSQL and safe SQL tools | **Planned** |
 | 6 | Retrieval engineering | **Planned** |
@@ -32,11 +32,11 @@
 - **Deliverables:**
   - External IntelliAsk data & reports archive (`../intelliask-preservation-archive/`, 19 files, SHA-256 + SQLite integrity verified).
   - External uncommitted Week 5 source/test/doc backup + unified diff patch (`../intelliask-week5-uncommitted-backup/`, 14 files + patch verified).
-  - Comprehensive repository audit and migration plan in [`docs/INTELLIASK_AUDIT.md`](INTELLIASK_AUDIT.md).
+  - Comprehensive repository audit and migration plan (`INTELLIASK_AUDIT.md`, archived externally in `../intelliask-preservation-archive/docs/`).
 - **Acceptance Criteria:** Branch `main` untouched, zero files lost, all backups checksum-verified.
 
 ### Stage 2 — README and Project Documentation
-- **Status:** **In Progress** *(awaiting user review and approval)*
+- **Status:** **Completed** (`c77316f`)
 - **Deliverables:**
   - [`README.md`](../README.md) rewritten for DataLens.
   - [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) updated for target DataLens architecture.
@@ -44,13 +44,13 @@
 - **Acceptance Criteria:** Accurate stack, clear separation of implemented vs planned capabilities, valid Mermaid diagram, zero application code changes.
 
 ### Stage 3 — Repository Restructuring
-- **Status:** **Planned**
+- **Status:** **Completed**
 - **Deliverables:**
   - Target `backend/`, `db/init/`, `evaluation/`, `frontend/`, `docs/` structure created on `main`.
-  - Reusable IntelliAsk modules (`qa_engine.py`, `lexical_retriever.py`, `document_processor.py`, `citation.py`, `api/`, `services/`, core tests) relocated via `git mv` with updated imports.
-  - Approved obsolete IntelliAsk files (`app.py`, `history.json`, extraction/matrix/scratch artifacts) removed.
-  - Clean `.gitignore` and `pyproject.toml` / `requirements.txt` updated.
-- **Acceptance Criteria:** Preserved FAISS + MiniLM baseline and relocated tests pass offline.
+  - Reusable modules (`qa_engine.py`, `lexical_retriever.py`, `document_processor.py`, `citation.py`, `api/`, `extraction/`, `rag/`, `agents/`, core tests) relocated with updated `backend.src.*` imports.
+  - Obsolete IntelliAsk-only files (`app.py`, `history.json`, matrix modules, scratch/screenshots, legacy docs) removed or archived externally.
+  - Clean `.gitignore`, `pyproject.toml`, and `requirements.txt` updated.
+- **Acceptance Criteria:** Preserved FAISS + MiniLM baseline, FastAPI startup, targeted backend tests, and frontend lint/test/build pass.
 
 ### Stage 4 — Docker Infrastructure
 - **Status:** **Planned**

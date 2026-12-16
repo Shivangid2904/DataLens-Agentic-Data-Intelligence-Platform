@@ -7,8 +7,8 @@ repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if repo_root not in sys.path:
     sys.path.insert(0, repo_root)
 
-from src.document_processor import DocumentProcessor, get_nlp
-from src.qa_engine import QAEngine, get_embedding_model
+from backend.src.rag.document_processor import DocumentProcessor, get_nlp
+from backend.src.baseline.qa_engine import QAEngine, get_embedding_model
 from evaluation.evaluator import DenseRetrievalEvaluator
 
 

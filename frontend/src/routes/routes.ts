@@ -2,7 +2,6 @@ export const ROUTES = {
   overview: '/',
   library: '/library',
   chat: '/chat',
-  matrix: '/matrix',
   history: '/history',
   status: '/status',
 } as const

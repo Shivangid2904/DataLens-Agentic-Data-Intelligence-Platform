@@ -1,5 +1,5 @@
 # ========================
-# Python
+# Python & Tool Caches
 # ========================
 __pycache__/
 *.py[cod]
@@ -10,6 +10,9 @@ dist/
 build/
 *.egg
 .eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 
 # ========================
 # Virtual Environments
@@ -17,27 +20,41 @@ build/
 venv/
 .venv/
 env/
-.env/
 
 # ========================
-# Data / History files
+# Secrets & Environment
+# ========================
+.env
+.env.*
+!.env.example
+
+# ========================
+# Frontend (Node / Vite)
+# ========================
+frontend/node_modules/
+frontend/dist/
+
+# ========================
+# Local Data, Databases & Scratch
 # ========================
 history.json
+scratch/
+*.log
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/*.db.bak*
 
 # ========================
-# OS Files
+# OS & IDE
 # ========================
 .DS_Store
 Thumbs.db
-
-# ========================
-# IDE
-# ========================
 .vscode/
 .idea/
 *.code-workspace
 
 # ========================
-# FAISS / Model cache
+# FAISS / Model Cache
 # ========================
 *.index

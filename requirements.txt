@@ -1,4 +1,3 @@
-streamlit
 spacy
 sentence-transformers
 faiss-cpu

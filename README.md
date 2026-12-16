@@ -133,10 +133,10 @@ For component-level design details, see [`docs/ARCHITECTURE.md`](docs/ARCHITECTU
 
 ---
 
-## Target Repository Structure *(Planned — Stage 3)*
+## Repository Structure *(Stage 3 Complete)*
 
 > [!NOTE]
-> The repository has **not** yet been restructured. The layout below is the target structure to be implemented in Stage 3; current source files remain under `src/`, `frontend/`, `evaluation/`, and `tests/`. See [`docs/INTELLIASK_AUDIT.md`](docs/INTELLIASK_AUDIT.md) for the complete file-by-file migration mapping.
+> Stage 3 restructuring is complete: reusable backend code and tests live under `backend/`, `db/init/` is initialized, and the legacy `FAISS + all-MiniLM-L6-v2` baseline is preserved under `backend/src/baseline/`. Features for Stages 4–13 (`db/`, `graph/`, `mcp_servers/`, `docker-compose.yml`, `.env.example`) are scheduled for their respective stages.
 
 ```text
 DataLens/
@@ -211,9 +211,9 @@ ollama pull llama3.2:1b
 
 | Stage | Title | Status |
 |---|---|---|
-| 1 | Git safeguards, backups and repository audit | Completed (Stage 1 audit & external backups verified) |
-| 2 | README and project documentation | In Progress (awaiting review) |
-| 3 | Repository restructuring | Planned |
+| 1 | Git safeguards, backups and repository audit | Completed |
+| 2 | README and project documentation | Completed (`c77316f`) |
+| 3 | Repository restructuring | Completed |
 | 4 | Docker infrastructure | Planned |
 | 5 | PostgreSQL and safe SQL tools | Planned |
 | 6 | Retrieval engineering | Planned |

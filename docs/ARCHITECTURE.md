@@ -1,7 +1,7 @@
 # DataLens — Target System Architecture
 
 > **Status:** Target Architecture Specification (Stage 2 Documentation)
-> **Note:** This document defines the **intended architecture** for **DataLens — Agentic Data Intelligence Platform**. The repository is currently transitioning from the legacy IntelliAsk codebase (`src/`, `frontend/`, `evaluation/`) and has not yet been restructured into `backend/`. For the current pre-restructuring codebase audit, see [`docs/INTELLIASK_AUDIT.md`](INTELLIASK_AUDIT.md).
+> **Note:** This document defines the **target architecture** for **DataLens — Agentic Data Intelligence Platform**. Stage 3 repository restructuring into `backend/`, `frontend/`, `evaluation/`, `docs/`, and `db/init/` is complete; the legacy IntelliAsk audit (`INTELLIASK_AUDIT.md`) has been archived externally in `../intelliask-preservation-archive/docs/`.
 
 ---
 

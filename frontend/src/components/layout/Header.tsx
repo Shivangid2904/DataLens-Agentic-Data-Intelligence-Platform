@@ -6,7 +6,6 @@ const PAGE_TITLES: Record<string, string> = {
   [ROUTES.overview]: 'Overview',
   [ROUTES.library]: 'Research Library',
   [ROUTES.chat]: 'Research Chat',
-  [ROUTES.matrix]: 'Literature Matrix',
   [ROUTES.history]: 'Query History',
   [ROUTES.status]: 'System Status',
 }

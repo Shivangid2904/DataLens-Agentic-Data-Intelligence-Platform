@@ -7,7 +7,6 @@ import {
   LayoutDashboard,
   MessageSquareText,
   Sparkles,
-  Table2,
   Wifi,
   WifiOff,
 } from 'lucide-react'
@@ -25,7 +24,6 @@ const NAV_ITEMS = [
   { to: ROUTES.overview, label: 'Overview', Icon: LayoutDashboard },
   { to: ROUTES.library, label: 'Research Library', Icon: BookOpen },
   { to: ROUTES.chat, label: 'Research Chat', Icon: MessageSquareText },
-  { to: ROUTES.matrix, label: 'Literature Matrix', Icon: Table2 },
   { to: ROUTES.history, label: 'Query History', Icon: History },
   { to: ROUTES.status, label: 'System Status', Icon: FlaskConical },
 ]

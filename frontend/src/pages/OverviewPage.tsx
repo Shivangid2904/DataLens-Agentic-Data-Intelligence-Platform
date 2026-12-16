@@ -7,7 +7,6 @@ import {
   MessageSquareText,
   ShieldCheck,
   Sparkles,
-  Table2,
 } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/Card'
 import { Badge } from '../components/ui/Badge'
@@ -123,33 +122,6 @@ export default function OverviewPage() {
             <div className="flex items-center justify-between pt-4 mt-2 border-t" style={{ borderColor: 'var(--color-border)' }}>
               <span className="text-xs font-medium" style={{ color: 'var(--color-primary)' }}>
                 Start Conversation
-              </span>
-              <ArrowRight className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />
-            </div>
-          </Card>
-
-          <Card
-            interactive
-            onClick={() => navigate(ROUTES.matrix)}
-            className="flex flex-col justify-between"
-          >
-            <div>
-              <CardHeader>
-                <div
-                  className="w-10 h-10 rounded-xl flex items-center justify-center mb-2"
-                  style={{ background: 'var(--color-bg-secondary)' }}
-                >
-                  <Table2 className="w-5 h-5" style={{ color: 'var(--color-primary-light)' }} />
-                </div>
-                <CardTitle>Literature Matrix</CardTitle>
-                <CardDescription>
-                  Compare methodologies, sample cohorts, and key findings side-by-side with direct provenance tracking and CSV export.
-                </CardDescription>
-              </CardHeader>
-            </div>
-            <div className="flex items-center justify-between pt-4 mt-2 border-t" style={{ borderColor: 'var(--color-border)' }}>
-              <span className="text-xs font-medium" style={{ color: 'var(--color-primary)' }}>
-                Explore Matrix
               </span>
               <ArrowRight className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />
             </div>
