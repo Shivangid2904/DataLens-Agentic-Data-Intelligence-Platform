@@ -40,10 +40,10 @@ frontend/dist/
 history.json
 scratch/
 *.log
-data/*.db
-data/*.db-wal
-data/*.db-shm
-data/*.db.bak*
+*.db
+*.db-wal
+*.db-shm
+*.db.bak*
 
 # ========================
 # OS & IDE
