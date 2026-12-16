@@ -1,110 +1,125 @@
-# IntelliAsk Research — Development Roadmap & Implementation Plan
+# DataLens — Rebuild Roadmap (13 Stages)
 
-This document outlines the phased development roadmap for **IntelliAsk Research**, detailing the 5-week milestone schedule for V1 and cataloging explicitly deferred capabilities.
-
----
-
-## 1. Roadmap Principles
-
-1. **Target Plan, Not Claims of Completion**: Items listed across milestones reflect prioritized development targets. Only features confirmed in the repository audit are marked as implemented or complete.
-2. **Evaluation-Grounded Milestones**: Every architectural enhancement (such as adding BM25 or Cross-Encoder rerankers) must be evaluated against the curated benchmark before claiming improvements.
-3. **Domain-Neutral Foundation**: V1 is engineered as a general-purpose scientific literature platform evaluated across a manageable corpus of approximately 5–10 papers. Specialized application domains (e.g., pavement distress inspection or specific preprints) remain optional illustrative case studies, not mandatory architectural prerequisites.
-4. **No Premature Complexity**: Focus exclusively on deterministic retrieval, page-level provenance, and grounded synthesis before considering complex agentic workflows.
+> **Current Position:** Stage 1 Completed | Stage 2 In Progress (Awaiting Review) | Stages 3–13 Planned
+> **Repository Strategy:** In-place transformation directly on `main` (existing IntelliAsk history preserved in Git; data/code backups stored externally).
 
 ---
 
-## 2. 5-Week Target Plan (V1 Release)
+## Stage Overview
 
-```mermaid
-gantt
-    title IntelliAsk Research V1 Phased Implementation
-    dateFormat  YYYY-MM-DD
-    section Week 1: Audit & Foundation
-    Repository Audit & Documentation Review  :done,    w1_1, 2026-10-16, 1d
-    Page-Aware Ingestion (Chunk + provenance) :done,    w1_2, after w1_1, 1d
-    Dense Retrieval Baseline (FAISS)         :done,    w1_3, after w1_2, 1d
-    Evaluation Framework & Test Suite        :done,    w1_4, after w1_3, 1d
-    Benchmark Schema & Corpus Templates      :done,    w1_5, after w1_4, 1d
-    section Week 2: Traceability & Validation
-    src/citation.py (citations + abstention) :done,    w2_1, 2026-10-17, 1d
-    Grounded LLM Prompt with Citations       :done,    w2_2, after w2_1, 1d
-    app.py Evidence Verdict & UI             :done,    w2_3, after w2_2, 1d
-    Provenance Validation Tests              :done,    w2_4, after w2_3, 1d
-    section Week 3: Retrieval Improvements
-    BM25 Sparse Lexical Retrieval            :done,    w3_1, after w2_4, 2d
-    Reciprocal Rank Fusion (RRF) Integration :done,    w3_2, after w3_1, 1d
-    Optional Cross-Encoder Reranker Eval     :done,    w3_3, after w3_2, 2d
-    Comparative Benchmark against Baseline   :done,    w3_4, after w3_3, 2d
-    section Week 4: Structured Extraction
-    Pydantic Schemas for Paper Extraction    :         w4_1, after w3_4, 2d
-    SQLite Document & Research Metadata Store:         w4_2, after w4_1, 3d
-    Interactive Literature Review Matrix     :         w4_3, after w4_2, 2d
-    Tabular CSV Export Support               :         w4_4, after w4_3, 1d
-    section Week 5: Multi-Paper Comparison
-    Deterministic Multi-Paper Comparison (2-5 Papers): w5_1, after w4_4, 2d
-    Unit & Integration Tests (pytest)        :         w5_2, after w5_1, 3d
-    Run & Document Final Benchmark Evaluation:         w5_3, after w5_2, 2d
-    Demonstration, README & Release Polish   :         w5_4, after w5_3, 2d
-```
-
-### Detailed Milestone Breakdown
-
-#### Week 1 — Repository Audit and Evaluation Foundation
-- **Status**: ✅ Complete (commit `f05ca60`).
-- **Delivered**:
-  - `src/document_processor.py` — `Chunk` class with 1-based page provenance, sentence-overlap chunking, and deterministic `document_id` hashing.
-  - `src/qa_engine.py` — `QAEngine` with FAISS `IndexFlatIP` (cosine similarity via L2-normalised embeddings), bounded k-search, and `chunk.score` population.
-  - `evaluation/` — `DenseRetrievalEvaluator`, `metrics.py` (Recall@k, Precision@k, MRR, nDCG@k, latency stats), `run_evaluation.py` CLI runner.
-  - `tests/` — 13 unit tests covering ingestion, retrieval provenance, evaluator integration, and metrics correctness.
-  - `data/` — `benchmark_questions_template.json` (schema + 2 illustrative QA pairs) and `corpus_manifest_template.json`.
-
-#### Week 2 — Evidence Traceability and Answer Validation
-- **Status**: ✅ Complete (commit `4b5dc2b`).
-- **Delivered**:
-  - `src/citation.py` — `format_citation()` / `format_citations()` producing `[Filename, p. X]` strings; `build_grounded_context()` for citation-prefixed LLM context; `EvidenceVerdict` dataclass; `check_evidence_sufficiency()` (score-threshold + keyword-overlap policy); `build_abstention_message()` for structured refusal.
-  - `src/llm_engine.py` — Updated prompt injects grounded citations; instructs model to reference `[source, p. X]` per claim; anti-hallucination guard when context is insufficient.
-  - `app.py` — Evidence verdict routing: abstention path shows styled amber warning card; confident path generates LLM answer with green citation pills; source navigation expander shows all 10 retrieved passages with rank, citation, and score.
-  - `tests/test_citation.py` — 14 unit tests across all citation module functions.
-  - `tests/test_provenance.py` — 8 end-to-end tests tracing page provenance from ingestion through retrieval into citation formatting.
-
-#### Week 3 — Retrieval Improvements
-- **Status**: ✅ Complete (validated via comparative benchmark report `reports/week3_comparative_benchmark_report.md`).
-- **Delivered**:
-  - `src/lexical_retriever.py` — Standalone BM25 lexical retriever (`rank-bm25` / BM25Okapi) with corpus tokenization and score normalization.
-  - `src/qa_engine.py` — Reciprocal Rank Fusion (`search_hybrid`), dense cosine score preservation for lexical chunks via embedding dot-product, and source-aware candidate retrieval (`search_source_aware`).
-  - `src/citation.py` — Dual-score gating, document scoping, required source coverage, and cross-chunk entity validation.
-  - `app.py` — Production evidence-gate integration routing user queries through hybrid retrieval with defensive score extraction, recency bypass prompt instructions, and authoritative abstention handling.
-  - `reports/week3_comparative_benchmark_report.md` — 18-question comparative evaluation report demonstrating 100.0% Document Recall@10, 86.7% Supporting Page Recall@10, 100.0% correct abstention on negative queries, and documented evaluation of cross-encoder reranker deferral.
-
-#### Week 4 — Structured Research Extraction
-- **Status**: Planned for V1.
-- **Objectives**:
-  - Implement validated structured extraction using Pydantic schemas (e.g., target problem, proposed methodology, datasets, quantitative findings, and limitations).
-  - Add SQLite persistence as the canonical document, chunk, and research metadata store.
-  - Build an interactive literature comparison matrix in Streamlit.
-  - Support one-click CSV export of extracted literature matrices.
-- **Deliverables**: Pydantic extraction models, SQLite database manager, interactive literature matrix UI, and CSV export functionality.
-
-#### Week 5 — Multi-Paper Comparison and Release Preparation
-- **Status**: Planned for V1.
-- **Objectives**:
-  - Implement deterministic multi-paper comparison across approximately 2–5 selected papers on a common research topic.
-  - Add unit and integration tests (`pytest`) covering ingestion, retrieval, provenance, index lifecycle, and multi-paper comparison.
-  - Run and document the final benchmark evaluation across all retrieval configurations.
-  - Prepare the release demonstration, final README polish, limitations review, and post-V1 roadmap.
-- **Deliverables**: Full test suite, verified evaluation results summary, index lifecycle tests, and updated demo walkthrough.
+| Stage | Name | Status |
+|---|---|---|
+| 1 | Git safeguards, backups and repository audit | **Completed** |
+| 2 | README and project documentation | **In Progress** |
+| 3 | Repository restructuring | **Planned** |
+| 4 | Docker infrastructure | **Planned** |
+| 5 | PostgreSQL and safe SQL tools | **Planned** |
+| 6 | Retrieval engineering | **Planned** |
+| 7 | Text-to-SQL and 30-question benchmark | **Planned** |
+| 8 | MCP integration | **Planned** |
+| 9 | LangGraph workflow and verifier loop | **Planned** |
+| 10 | Analytics and visualisation | **Planned** |
+| 11 | FastAPI endpoints and SSE | **Planned** |
+| 12 | React frontend | **Planned** |
+| 13 | OrbitIQ integration, final evaluation, CI and deployment | **Planned** |
 
 ---
 
-## 3. Explicitly Deferred Capabilities (Post-V1 Scope)
+## Detailed Stage Breakdown
 
-To maintain focus and avoid scope creep, the following features are **explicitly outside the V1 scope**:
+### Stage 1 — Git Safeguards, Backups and Repository Audit
+- **Status:** **Completed**
+- **Deliverables:**
+  - External IntelliAsk data & reports archive (`../intelliask-preservation-archive/`, 19 files, SHA-256 + SQLite integrity verified).
+  - External uncommitted Week 5 source/test/doc backup + unified diff patch (`../intelliask-week5-uncommitted-backup/`, 14 files + patch verified).
+  - Comprehensive repository audit and migration plan in [`docs/INTELLIASK_AUDIT.md`](INTELLIASK_AUDIT.md).
+- **Acceptance Criteria:** Branch `main` untouched, zero files lost, all backups checksum-verified.
 
-| Feature Category | Description | Rationale for Deferral |
-| :--- | :--- | :--- |
-| **Online Paper Discovery** | Automated scraping or API integration with arXiv, Semantic Scholar, or CrossRef. | Introduces external API rate limits, schema variability, and internet dependency; conflicts with local-first focus. |
-| **React / TypeScript Rewrite** | Replacing Streamlit with a standalone single-page application (SPA). | Streamlit provides rapid iteration and sufficient UI fidelity for V1; UI decoupling is premature before retrieval APIs stabilize. |
-| **Autonomous Multi-Agent Systems** | Complex autonomous multi-agent loops (e.g., LangGraph or AutoGen agent debates). | Non-deterministic, high token consumption on small local models, and difficult to evaluate rigorously compared to controlled pipelines. |
-| **Writing & Paper Drafting Assistant** | Tools for generating manuscript sections or drafting scientific prose. | Shifts product focus from objective literature analysis to generative content creation. |
-| **Code & Experiment Execution** | Sandbox environments to run code snippets or reproduce ML experiments found in papers. | Introduces significant security, sandboxing, and compute overhead outside core IR scope. |
-| **Multi-User Authentication & Cloud Storage** | User accounts, team sharing, and remote vector databases (e.g., Milvus, Pinecone). | Conflicts with single-user, local-first, privacy-preserving research design. |
+### Stage 2 — README and Project Documentation
+- **Status:** **In Progress** *(awaiting user review and approval)*
+- **Deliverables:**
+  - [`README.md`](../README.md) rewritten for DataLens.
+  - [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) updated for target DataLens architecture.
+  - [`docs/ROADMAP.md`](ROADMAP.md) updated with all 13 stages.
+- **Acceptance Criteria:** Accurate stack, clear separation of implemented vs planned capabilities, valid Mermaid diagram, zero application code changes.
+
+### Stage 3 — Repository Restructuring
+- **Status:** **Planned**
+- **Deliverables:**
+  - Target `backend/`, `db/init/`, `evaluation/`, `frontend/`, `docs/` structure created on `main`.
+  - Reusable IntelliAsk modules (`qa_engine.py`, `lexical_retriever.py`, `document_processor.py`, `citation.py`, `api/`, `services/`, core tests) relocated via `git mv` with updated imports.
+  - Approved obsolete IntelliAsk files (`app.py`, `history.json`, extraction/matrix/scratch artifacts) removed.
+  - Clean `.gitignore` and `pyproject.toml` / `requirements.txt` updated.
+- **Acceptance Criteria:** Preserved FAISS + MiniLM baseline and relocated tests pass offline.
+
+### Stage 4 — Docker Infrastructure
+- **Status:** **Planned**
+- **Deliverables:**
+  - Minimal Docker service scaffolding in `docker-compose.yml` (PostgreSQL 16 + `pgvector` container, plus minimal backend/frontend service definitions to be populated in Stages 5–12 without implying unfinished application services are already implemented).
+  - `.env.example` with non-secret defaults; `.gitignore` verified so `.env` files and secrets are never committed.
+- **Acceptance Criteria:** `docker compose config` validates cleanly, PostgreSQL + `pgvector` starts and passes health checks, and `.env` / secrets remain excluded from Git.
+
+### Stage 5 — PostgreSQL and Safe SQL Tools
+- **Status:** **Planned**
+- **Deliverables:**
+  - `db/init/` initialization scripts loading `pgvector` extension and the **Chinook** relational dataset.
+  - Read-only database role and read-only transaction enforcement.
+  - `backend/src/db/` connection manager, schema inspector, and **SQL-parsing / AST-validated** read-only SQL executor (permitting only a single `SELECT` or safe `WITH ... SELECT`, rejecting data-modifying CTEs, DDL/DML, and multi-statement queries, with configurable row limits and statement timeouts).
+- **Acceptance Criteria:** Automated tests confirm AST validation rejects data-modifying CTEs, DDL/DML (`INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `TRUNCATE`, `GRANT`, `COPY`), and multi-statement payloads; PostgreSQL read-only role rejects writes; valid `SELECT` queries succeed against Chinook.
+
+### Stage 6 — Retrieval Engineering
+- **Status:** **Planned**
+- **Deliverables:**
+  - `pgvector` + `BAAI/bge-small-en-v1.5` vector store (`backend/src/rag/`).
+  - Modern hybrid retrieval (`pgvector + BAAI/bge-small-en-v1.5 + rank-bm25 + RRF`).
+  - Selectable configuration parity across Config 1 (FAISS baseline), Config 2 (`pgvector`), and Config 3 (`pgvector` hybrid).
+  - Retrieval comparison benchmark (Recall@k, Precision@k, MRR, nDCG@k, latency).
+- **Acceptance Criteria:** All three configurations run reproducibly without mixing MiniLM and BGE vector spaces.
+
+### Stage 7 — Text-to-SQL and 30-Question Benchmark
+- **Status:** **Planned**
+- **Deliverables:**
+  - Modular LLM provider interface (`backend/src/agents/`) supporting Ollama initially and external API swap.
+  - Baseline Text-to-SQL generator grounded in retrieved schema context.
+  - Curated 30-question Chinook Text-to-SQL benchmark and evaluation runner (`evaluation/`).
+- **Acceptance Criteria:** Reproducible execution-correctness and result-set-correctness metrics recorded with failure analysis.
+
+### Stage 8 — MCP Integration
+- **Status:** **Planned**
+- **Deliverables:**
+  - MCP tool servers implemented with the official MCP Python SDK (`backend/src/mcp_servers/`) for schema inspection, safe SQL execution, and hybrid RAG search.
+- **Acceptance Criteria:** Tools are discoverable and executable via MCP client/server protocol with Pydantic v2 validation.
+
+### Stage 9 — LangGraph Workflow and Verifier Loop
+- **Status:** **Planned**
+- **Deliverables:**
+  - Stateful LangGraph workflow (`backend/src/graph/`) implementing `Question → Intent Routing → Schema/Context Retrieval → SQL Generation → SQL Validation → SQL Execution → Result Verification → Retry if Appropriate → Evidence-backed Synthesis`.
+  - Mandatory AST SQL re-validation after every LLM correction, strict configurable max retries, structured error feedback, semantic result verification (treating legitimate empty results as valid), and explicit abstention on unsupported questions.
+- **Acceptance Criteria:** Graph tests verify re-validation before every retry, recovery from induced SQL errors within the retry cap, non-retry on legitimate empty results, and abstention on unsupported queries.
+
+### Stage 10 — Analytics and Visualisation
+- **Status:** **Planned**
+- **Deliverables:**
+  - Analytical post-processing and chart-specification generator (bar, line, pie, trend, comparison) driven by verified SQL result sets.
+- **Acceptance Criteria:** Structured chart payloads validate against Pydantic v2 schemas and match actual query outputs.
+
+### Stage 11 — FastAPI Endpoints and SSE
+- **Status:** **Planned**
+- **Deliverables:**
+  - Updated FastAPI endpoints (`backend/src/api/`) exposing DataLens query, SSE streaming (tokens, SQL, table rows, chart specs, citations), schema/database inspection, and document upload/RAG.
+- **Acceptance Criteria:** All REST and SSE endpoints pass integration tests with mocked LLM/DB fixtures and live readiness probes.
+
+### Stage 12 — React Frontend
+- **Status:** **Planned**
+- **Deliverables:**
+  - Upgraded React + TypeScript + Vite + Tailwind CSS UI using **TanStack Query** and **Recharts** for interactive charts, SQL inspection, tabular results, and evidence panels.
+- **Acceptance Criteria:** Frontend lint, typecheck, unit tests, and production build pass; all DataLens views render cleanly.
+
+### Stage 13 — OrbitIQ Integration, Final Evaluation, CI and Deployment
+- **Status:** **Planned**
+- **Deliverables:**
+  - **OrbitIQ** second relational database integrated and schema-indexed.
+  - Final comparative evaluation across Chinook, OrbitIQ, and all three retrieval configurations.
+  - GitHub Actions CI workflow (`.github/workflows/`) running backend pytest, frontend lint/test/build.
+  - Deployment/documentation polish.
+- **Acceptance Criteria:** CI passes cleanly and final benchmark results are documented without fabricated claims.

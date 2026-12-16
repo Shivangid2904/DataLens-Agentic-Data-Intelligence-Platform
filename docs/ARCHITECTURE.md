@@ -1,362 +1,133 @@
-# IntelliAsk Research — System Architecture & Technical Design
+# DataLens — Target System Architecture
 
-This document details the software architecture, design decisions, index-lifecycle management, and system boundaries of **IntelliAsk Research**, contrasting the existing prototype implementation with the target V1 architecture.
-
----
-
-## 1. Architectural Philosophy
-
-IntelliAsk Research is engineered as a **general-purpose, local-first scientific literature analysis platform** that helps researchers analyze, synthesize, and compare scientific papers using traceable, evidence-grounded retrieval. The design adheres to three core tenets:
-
-1. **Local-First Execution**: Ingestion, vector embedding, similarity search, and model inference run locally on user hardware via Ollama and local embedding models. Local processing eliminates the transmission of research manuscripts to external cloud APIs, though individual host environments still require standard operating system access controls.
-2. **Deterministic Evidence Traceability & Calibrated Abstention**: Answers cite verified document source locations (paper and page level). If retrieved context is inadequate or ambiguous, the system is designed to abstain rather than synthesize speculative claims. Neither citation parsing nor sufficiency checks constitute a mathematical guarantee of factual accuracy; they are structured safeguards designed to reduce unsupported answers.
-3. **Reproducible Evaluation**: Retrieval and generation pipelines are treated as empirical systems measured across standard quantitative information retrieval (IR) and grounding metrics on curated research corpora before claiming performance improvements.
+> **Status:** Target Architecture Specification (Stage 2 Documentation)
+> **Note:** This document defines the **intended architecture** for **DataLens — Agentic Data Intelligence Platform**. The repository is currently transitioning from the legacy IntelliAsk codebase (`src/`, `frontend/`, `evaluation/`) and has not yet been restructured into `backend/`. For the current pre-restructuring codebase audit, see [`docs/INTELLIASK_AUDIT.md`](INTELLIASK_AUDIT.md).
 
 ---
 
-## 2. Current Implementation Analysis
+## 1. Architectural Principles
 
-The existing codebase consists of an interactive Streamlit application (`app.py`) backed by three modular source files in `src/`.
-
-### Component Inspection
-
-| File | Implemented Functionality | Architectural Characteristics & Constraints |
-| :--- | :--- | :--- |
-| [`app.py`](file:///c:/Users/SHIVANGI/OneDrive/Documents/Desktop/Projects/Intelligent-Question-Answering-System/app.py) | UI presentation, session state, basic keyword-boosting heuristic, response streaming, JSON history | Single-page Streamlit app. Monolithic query block combining FAISS retrieval, threshold filtering (`SCORE_THRESHOLD = 0.38`), token matching heuristic, and Ollama streaming. |
-| [`src/document_processor.py`](file:///c:/Users/SHIVANGI/OneDrive/Documents/Desktop/Projects/Intelligent-Question-Answering-System/src/document_processor.py) | `DocumentProcessor`, `Chunk`, `get_nlp()` | Uses PyMuPDF (`fitz`) to extract text across pages into a single string (`text += page.get_text()`). Truncates text at 80,000 characters. Splits sentences using spaCy's `sentencizer`. Creates 3-sentence sliding windows (capped at 200 chunks). **Page boundaries are discarded during extraction.** |
-| [`src/qa_engine.py`](file:///c:/Users/SHIVANGI/OneDrive/Documents/Desktop/Projects/Intelligent-Question-Answering-System/src/qa_engine.py) | `QAEngine`, `get_embedding_model()` | Loads `sentence-transformers/all-MiniLM-L6-v2`. Computes L2-normalized embeddings. Constructs an in-memory `faiss.IndexFlatIP` (inner product = cosine similarity). Performs top-$k$ similarity queries. |
-| [`src/llm_engine.py`](file:///c:/Users/SHIVANGI/OneDrive/Documents/Desktop/Projects/Intelligent-Question-Answering-System/src/llm_engine.py) | `generate_answer()` | Connects to local Ollama REST server (`http://localhost:11434/api/generate`). Formats top-3 retrieved passages into a structured prompt. Streams tokens via Python generator to Streamlit. |
-| `history.json` | Persistent query history | Flat JSON array storing questions, generated answers, top passages, and similarity scores. Appended on every query. |
-
-### Existing Prototype Data Flow Diagram
-
-The diagram below reflects the **actual** flow implemented in the current repository:
-
-```mermaid
-flowchart TD
-    subgraph Client ["Client Browser"]
-        UI["Streamlit UI (app.py)"]
-    end
-
-    subgraph Ingestion ["Ingestion Pipeline (document_processor.py)"]
-        PDF["PDF File Upload"] --> FITZ["PyMuPDF (fitz)<br/>Page Text Extraction"]
-        FITZ --> TRUNC["Text Buffer<br/>(Capped at 80,000 chars)"]
-        TRUNC --> SPACY["spaCy Sentencizer<br/>Sentence Segmentation"]
-        SPACY --> CHUNK["3-Sentence Chunking<br/>(Capped at 200 chunks)"]
-    end
-
-    subgraph Indexing ["Embedding & Indexing (qa_engine.py)"]
-        CHUNK --> EMB["all-MiniLM-L6-v2<br/>Normalized Embeddings"]
-        EMB --> FAISS["faiss.IndexFlatIP<br/>(In-Memory Cosine Index)"]
-    end
-
-    subgraph Retrieval ["Query & Retrieval (app.py)"]
-        QUERY["User Question"] --> QEMB["Encode Question<br/>(all-MiniLM-L6-v2)"]
-        QEMB --> SEARCH["FAISS Search (k=10)"]
-        FAISS --> SEARCH
-        SEARCH --> BOOST["Heuristic Keyword Boost<br/>Score >= 0.38 & Word Overlap"]
-        BOOST --> TOP3["Select Top 3 Passages"]
-    end
-
-    subgraph Generation ["Local Inference (llm_engine.py)"]
-        TOP3 --> PROMPT["Context Assembly<br/>([Passage 1..3])"]
-        PROMPT --> OLLAMA["Ollama Local REST API<br/>(/api/generate)"]
-        OLLAMA --> STREAM["Token Stream Generator"]
-    end
-
-    STREAM --> UI
-    STREAM --> HIST["Append to history.json"]
-
-    classDef current fill:#1e293b,stroke:#3b82f6,stroke-width:1px,color:#f8fafc;
-    class UI,PDF,FITZ,TRUNC,SPACY,CHUNK,EMB,FAISS,QUERY,QEMB,SEARCH,BOOST,TOP3,PROMPT,OLLAMA,STREAM,HIST current;
-```
+1. **Deterministic Safety Around Probabilistic Models:** LLMs propose SQL queries, tool calls, and syntheses, while deterministic Python validators, read-only database roles, row/timeout limits, and evidence sufficiency gates enforce what is allowed to execute and what claims are supported.
+2. **Evidence-Backed Analytics:** Analytical answers combine structured SQL query results, generated charts, and supporting document/schema citations rather than unverified free-form text.
+3. **Provider & Retrieval Modularity:** LLM providers (starting with local Ollama) and retrieval backends (legacy FAISS baseline vs `pgvector` vector/hybrid) sit behind clean interfaces so configurations can be swapped and benchmarked fairly.
+4. **Standardized Tool Boundaries:** Agent interactions with databases and retrievers pass through MCP tool servers built with the official MCP Python SDK.
 
 ---
 
-## 3. Architecture Gaps & V1 Target State
+## 2. Intended Component Architecture
 
-To evolve IntelliAsk into a platform suitable for scientific research literature, several core technical limitations must be reconciled:
+Target layout (to be created in Stage 3):
 
-| Functional Area | Current Implementation Gap | Target V1 Architecture Solution |
-| :--- | :--- | :--- |
-| **Document Granularity** | Single text buffer without page retention; 80,000 character cutoff; arbitrary 200-chunk cap. | Page-aware chunking preserving `page_number` (or `page_start`/`page_end`), bounding metadata, and document ID without arbitrary truncation. |
-| **Document Scope** | Single PDF in-memory index; uploading a new PDF overwrites state. | Multi-document project collections stored in persistent SQLite tables with derived FAISS vector indices. |
-| **Retrieval Strategy** | Bi-encoder FAISS search + rudimentary word-match booster heuristic. | Two-stage hybrid retrieval: Sparse BM25 + Dense FAISS fused via Reciprocal Rank Fusion (RRF), followed by optional Cross-Encoder reranking. |
-| **Citations & Grounding** | Passages presented with similarity scores; no page-level citations in LLM answer. | Prompt-enforced page citation syntax (`[Paper, p. X]`) validated against retrieved context chunks. |
-| **Evidence Sufficiency** | Rudimentary fallback if score < 0.38; LLM may hallucinate on low-relevance context. | Explicit evidence sufficiency gate that triggers an abstention response when evidence is incomplete or missing. |
-| **Structured Intelligence** | No structured paper metadata or synthesis across documents. | Pydantic-validated JSON extraction for literature matrices (objectives, methods, datasets, findings) with CSV export. |
-| **Persistence & Lifecycle** | Flat `history.json` file; no deletion or vector synchronization. | Normalized SQLite database as canonical store; derived FAISS and BM25 indices synchronized or rebuilt on collection changes. |
-| **Service Decoupling** | Monolithic query handling inside `app.py`. | Modular Python service packages (`src/ingestion/`, `src/retrieval/`, `src/synthesis/`, `src/storage/`) invoked directly by Streamlit without premature API microservices. |
+- **`backend/src/api/`** — FastAPI application, Pydantic v2 request/response schemas, health/readiness probes, and Server-Sent Events (SSE) streaming endpoints.
+- **`backend/src/db/`** — PostgreSQL 16 + `pgvector` connection management, schema introspection, and AST/policy-validated read-only SQL execution.
+- **`backend/src/rag/`** — Document/schema ingestion, `BAAI/bge-small-en-v1.5` embedding, `pgvector` storage, `rank-bm25` lexical retrieval, Reciprocal Rank Fusion (RRF), and citation/sufficiency gating.
+- **`backend/src/baseline/`** — Preserved IntelliAsk `FAISS (IndexFlatIP) + all-MiniLM-L6-v2` retrieval pipeline retained as a selectable evaluation baseline.
+- **`backend/src/mcp_servers/`** — Official MCP Python SDK tool servers exposing schema inspection, safe SQL execution, hybrid RAG search, and chart-specification tools.
+- **`backend/src/agents/`** — Modular LLM provider abstraction (Ollama initially, external API models later) and specialized analytical/SQL prompts.
+- **`backend/src/graph/`** — LangGraph state schema, routing nodes, SQL verification/correction loop, and final synthesis node.
+- **`frontend/`** — React + TypeScript + Vite + Tailwind CSS + Recharts + TanStack Query web application.
 
 ---
 
-## 4. Planned V1 Architecture
-
-The target V1 system organizes functionality into modular Python services without requiring FastAPI as a prerequisite. Streamlit directly coordinates the services while SQLite serves as the canonical store of truth.
-
-The domain-independent retrieval and answer flow is:
-$$\text{PDF Ingestion} \rightarrow \text{Page-Aware Chunks} \rightarrow \text{Dense \& Lexical Retrieval} \rightarrow \text{Rank Fusion} \rightarrow \text{Optional Reranking} \rightarrow \text{Sufficiency Check} \rightarrow \text{Answer / Abstention}$$
-
-```mermaid
-flowchart TB
-    subgraph UI_Layer ["Presentation Layer (Streamlit)"]
-        UI_QA["Q&A & Citation Inspector"]
-        UI_DOCS["Collection Manager"]
-        UI_MATRIX["Literature Matrix & CSV Export"]
-        UI_EVAL["Evaluation Dashboard"]
-    end
-
-    subgraph Service_Layer ["Modular Python Service Layer (In-Process)"]
-        INGEST["Ingestion Service<br/>(Page-Aware Parsing)"]
-        RETRIEVAL["Hybrid Retrieval Service<br/>(BM25 + FAISS + RRF)"]
-        RERANK["Reranking Service<br/>(Cross-Encoder / Optional)"]
-        LLM_SERV["Grounded Inference Service"]
-        EXTRACT["Structured Extraction Service<br/>(Pydantic Validation)"]
-        EVAL_SERV["Evaluation Benchmark Runner"]
-    end
-
-    subgraph Retrieval_Engine ["Planned Retrieval Pipeline"]
-        direction TB
-        subgraph Stage1 ["Stage 1: Candidate Generation"]
-            BM25["BM25 Okapi<br/>(Keyword Index)"]
-            DENSE["FAISS IndexFlatIP<br/>(Dense Semantic Search)"]
-        end
-        RRF["Reciprocal Rank Fusion (RRF)"]
-        Stage1 --> RRF
-        subgraph Stage2 ["Stage 2: Cross-Encoder Reranking (Optional)"]
-            CE["cross-encoder/ms-marco-MiniLM-L-6-v2<br/>(Relative Ranking Signal)"]
-        end
-        RRF --> CE
-        CE --> GATE{"Evidence Sufficiency<br/>Verification Gate"}
-    end
-
-    subgraph Model_Layer ["Local Model Layer"]
-        SENT_TRANS["Sentence Transformers<br/>(all-MiniLM-L6-v2)"]
-        OLLAMA_SRV["Ollama Server<br/>(llama3.2 / mistral / phi3)"]
-    end
-
-    subgraph Storage_Layer ["Canonical & Derived Storage"]
-        SQLITE[("Canonical Store: SQLite Database<br/>Collections, Documents, Chunks, Metadata, Queries")]
-        FAISS_DISK[("Derived Index: FAISS File<br/>(Reconstructible from Chunks)")]
-    end
-
-    UI_DOCS --> INGEST
-    INGEST --> SQLITE
-    INGEST --> SENT_TRANS
-    SENT_TRANS --> FAISS_DISK
-
-    UI_QA --> RETRIEVAL
-    RETRIEVAL --> BM25
-    RETRIEVAL --> DENSE
-    FAISS_DISK --> DENSE
-    SQLITE --> BM25
-
-    GATE -- "Sufficient Evidence" --> LLM_SERV
-    GATE -- "Insufficient Evidence" --> ABSTAIN["Calibrated Abstention Generator"]
-
-    LLM_SERV --> OLLAMA_SRV
-    LLM_SERV --> UI_QA
-    ABSTAIN --> UI_QA
-
-    UI_MATRIX --> EXTRACT
-    EXTRACT --> OLLAMA_SRV
-    EXTRACT --> SQLITE
-
-    UI_EVAL --> EVAL_SERV
-    EVAL_SERV --> RETRIEVAL
-    EVAL_SERV --> SQLITE
-
-    classDef planned fill:#0f172a,stroke:#10b981,stroke-width:1px,color:#f8fafc;
-    classDef existing fill:#1e293b,stroke:#3b82f6,stroke-width:1px,color:#f8fafc;
-    classDef storage fill:#1e1b4b,stroke:#8b5cf6,stroke-width:1px,color:#f8fafc;
-
-    class UI_QA,DENSE,SENT_TRANS,OLLAMA_SRV existing;
-    class UI_DOCS,UI_MATRIX,UI_EVAL,INGEST,RETRIEVAL,RERANK,LLM_SERV,EXTRACT,EVAL_SERV,BM25,RRF,CE,GATE,ABSTAIN planned;
-    class SQLITE,FAISS_DISK storage;
-```
-
----
-
-## 5. Document Ingestion & Page-Aware Chunking Strategy
-
-### Page-Bounded Chunks for V1
-To guarantee that citations resolve to unambiguous physical pages, V1 enforces **page-bounded chunking**:
-1. PyMuPDF extracts text page-by-page, retaining the 1-indexed physical PDF page number.
-2. Text within each page is split into semantic paragraphs/sentences via spaCy.
-3. Sliding chunk windows (typically 200–350 words with 30–50 word overlap) are constrained to remain within the boundaries of a single page:
-   $$\text{Chunk}_{\text{id}} = \text{doc\_id} + \text{"\_p"} + \text{page\_num} + \text{"\_c"} + \text{chunk\_index}$$
-4. If a single uninterrupted section spans across a page boundary, chunks record both `page_start` and `page_end` in chunk metadata.
-
-```mermaid
-flowchart TD
-    A["PDF Document Upload"] --> B["Format & Header Validation"]
-    B --> C{"Is Searchable PDF?"}
-    
-    C -- "Yes (Digital Text)" --> D["PyMuPDF (fitz)<br/>Page-by-Page Extraction"]
-    C -- "No (Scanned Images)" --> E["Optional Tesseract OCR Path<br/>[Planned / Deferred]"]
-    
-    D --> F["Text Normalization<br/>Strip Running Headers & Fix Hyphenation"]
-    E --> F
-    
-    F --> G["Page-Bounded Chunking<br/>(200-350 words, Page-Constrained)"]
-    G --> H["Assign Stable Identifiers & Metadata<br/>{doc_id, page_number, chunk_id, text}"]
-    
-    H --> I["Batch Encode with all-MiniLM-L6-v2"]
-    H --> J["Tokenize for BM25 Lexical Index"]
-    
-    I --> K["Append / Sync Vectors in FAISS Index"]
-    J --> L["Commit Canonical Chunks & Metadata to SQLite"]
-    K --> M["Ready for Research Queries"]
-    L --> M
-
-    classDef stage fill:#1e293b,stroke:#64748b,stroke-width:1px,color:#f8fafc;
-    classDef branch fill:#312e81,stroke:#a78bfa,stroke-width:1px,color:#f8fafc;
-    class A,B,D,F,G,H,I,J,K,L,M stage;
-    class C,E branch;
-```
-
----
-
-## 6. Retrieval, Reranking & Evidence Assessment Sequence
-
-### Understanding Cross-Encoder Scores
-In the planned retrieval flow, candidates are generated by dense FAISS search and sparse BM25 search, merged via Reciprocal Rank Fusion (RRF), and then optionally reranked by a cross-encoder (`cross-encoder/ms-marco-MiniLM-L-6-v2`).
-- **Nature of Scores**: Cross-encoder logits represent relative ranking discriminators between candidate passages for a given query. They are **not** calibrated posterior probabilities of factual truth, nor do they guarantee that the passage fully answers the research inquiry.
-- **Sufficiency Gate**: The evidence sufficiency gate evaluates whether the top reranked chunks exceed a minimum relevance threshold and contain necessary query terms or entities. If this criteria fails, the system executes an explicit abstention path.
+## 3. End-to-End Data Flow *(Planned)*
 
 ```mermaid
 sequenceDiagram
-    autonumber
-    actor User as Researcher
-    participant UI as Streamlit UI
-    participant Hybrid as Hybrid Retrieval Service
-    participant Reranker as Cross-Encoder Reranker
-    participant Gate as Evidence Sufficiency Gate
-    participant LLM as Ollama (Local LLM)
-    participant DB as SQLite (Canonical Store)
+    actor U as User
+    participant FE as React Frontend
+    participant API as FastAPI + SSE
+    participant LG as LangGraph Workflow
+    participant MCP as MCP Tool Servers
+    participant DB as PostgreSQL + pgvector
+    participant LLM as Modular LLM (Ollama / API)
 
-    User->>UI: Submit Research Question
-    UI->>Hybrid: Query(question, collection_id)
-    
-    par Dense Semantic Search
-        Hybrid->>Hybrid: Encode query with all-MiniLM-L6-v2
-        Hybrid->>Hybrid: FAISS top-20 nearest vectors
-    and Sparse Lexical Search
-        Hybrid->>Hybrid: BM25 score against SQLite chunk tokens
-        Hybrid->>Hybrid: BM25 top-20 lexical matches
+    U->>FE: Submit analytical question
+    FE->>API: POST query (SSE stream)
+    API->>LG: Initialize graph state
+    LG->>MCP: Retrieve schema & doc context (RAG)
+    MCP->>DB: Vector / Hybrid search
+    DB-->>MCP: Ranked schema & doc chunks
+    LG->>LLM: Generate SQL / analytical plan
+    LLM-->>LG: Candidate SQL
+    LG->>MCP: Validate & execute SQL (read-only)
+    alt SQL invalid or execution error
+        MCP-->>LG: Structured validation/DB error
+        LG->>LLM: Repair SQL (bounded retries)
+    else SQL valid
+        MCP->>DB: Execute read-only SELECT (row & timeout limit)
+        DB-->>MCP: Result rows
     end
-
-    Hybrid->>Hybrid: Reciprocal Rank Fusion (RRF) -> Top 15 Candidates
-    Hybrid->>Reranker: Rerank(question, top_15_candidates)
-    Reranker->>Reranker: Cross-Encoder score query-chunk pairs (Relative Ranks)
-    Reranker->>Gate: Top 5 Reranked Passages with Source Pages
-    
-    alt Insufficient Evidence (Max score < threshold OR key entities missing)
-        Gate-->>UI: Calibrated abstention notice ("Insufficient evidence in collection to answer [Question]")
-        UI->>DB: Log query with status 'abstained'
-    else Evidence Sufficient
-        Gate->>LLM: Stream generate with context passages & page citations
-        LLM-->>UI: Streamed grounded answer with [Paper, p. X] citations
-        UI->>DB: Log query, answer, and cited chunk IDs
-    end
+    LG->>LLM: Synthesize answer + chart spec from verified results
+    LLM-->>LG: Grounded summary + Recharts config
+    LG-->>API: Stream events (metadata, tokens, chart, SQL, citations, final)
+    API-->>FE: SSE events -> render table, chart & evidence
 ```
 
 ---
 
-## 7. Storage Architecture & Index Lifecycle Management
+## 4. LangGraph Agent Workflow *(Planned — Stage 9)*
 
-### SQLite as the Canonical Store
-In IntelliAsk Research V1, **SQLite is the sole canonical persistence layer**. All raw text, page numbers, extracted paper schemas, collection mappings, and query logs live in SQLite.
-- **FAISS and BM25 are Derived Indexes**: The vector index and BM25 index are transient derived artifacts that can be fully rebuilt from the SQLite database at any time.
+The LangGraph state machine will implement a bounded, inspectable execution flow:
 
-### Stable Identifiers & Vector Mapping
-1. **Document Identifier**: A deterministic hash of document content or UUID (`doc_id`).
-2. **Chunk Identifier**: `chunk_id = f"{doc_id}_p{page_number}_c{chunk_index}"`.
-3. **Vector ID Mapping**: FAISS requires integer IDs. An integer mapping table `vector_mappings (vector_int_id INTEGER PRIMARY KEY, chunk_id TEXT UNIQUE)` in SQLite connects each vector in FAISS back to its canonical chunk record.
+`Question → Intent Routing → Schema/Context Retrieval → SQL Generation → SQL Validation → SQL Execution → Result Verification → Retry if Appropriate → Evidence-backed Synthesis`
 
-### Deletion and Re-Indexing Strategy (Avoiding Stale Vectors)
-When a paper is deleted or updated in a collection:
-- **Strategy A (Rebuild on Collection Modification)**: For typical research collections (5–10 papers, ~500–1,500 chunks), rebuilding the FAISS index and BM25 index directly from SQLite takes under 2 seconds. Rebuilding from canonical SQLite guarantees zero index drift, avoids orphaned vectors, and ensures index consistency.
-- **Strategy B (Incremental Removal via IndexIDMap2)**: When using larger collections, `faiss.IndexIDMap2` supports explicit deletion of vector IDs using `index.remove_ids(np.array([vector_id]))`. SQLite deletes the corresponding chunk records and vector mappings in a single transaction.
-
-```mermaid
-erDiagram
-    COLLECTIONS ||--o{ DOCUMENTS : contains
-    DOCUMENTS ||--o{ CHUNKS : splits_into
-    DOCUMENTS ||--o{ PAPER_METADATA : has_one
-    CHUNKS ||--o{ VECTOR_MAPPINGS : maps_to
-    CHUNKS ||--o{ QUERY_CITATIONS : cited_in
-    QUERIES ||--o{ QUERY_CITATIONS : references
-
-    COLLECTIONS {
-        string id PK
-        string name
-        string description
-        datetime created_at
-    }
-
-    DOCUMENTS {
-        string id PK
-        string collection_id FK
-        string file_name
-        string file_hash
-        int page_count
-        datetime indexed_at
-    }
-
-    CHUNKS {
-        string id PK
-        string document_id FK
-        int page_number
-        int chunk_index
-        string text
-        int token_count
-    }
-
-    VECTOR_MAPPINGS {
-        int vector_int_id PK
-        string chunk_id FK
-    }
-
-    PAPER_METADATA {
-        string id PK
-        string document_id FK
-        string title
-        string authors
-        string publication_year
-        string target_task
-        string methodology
-        string datasets
-        string quantitative_findings
-        json raw_json
-    }
-
-    QUERIES {
-        string id PK
-        string collection_id FK
-        string question
-        string answer
-        string status
-        float latency_ms
-        datetime created_at
-    }
-
-    QUERY_CITATIONS {
-        string id PK
-        string query_id FK
-        string chunk_id FK
-        float relevance_score
-    }
-```
+Workflow rules and invariants:
+1. **Intent & Source Routing:** Classify whether the question requires structured SQL, document/schema RAG, or both.
+2. **Schema & Context Retrieval:** Query MCP retrieval tools for relevant table definitions, foreign keys, business definitions, and supporting document passages.
+3. **SQL Generation:** Prompt the modular LLM interface with grounded schema context to produce a candidate SQL query.
+4. **Mandatory Validation Before Execution:** Every generated **or LLM-repaired** SQL query must pass SQL parsing / AST-based validation before any database call.
+5. **Safe Execution:** Execute approved queries under a read-only PostgreSQL role and read-only transaction with configurable row caps and statement timeouts.
+6. **Result Verification & Bounded Retry Loop:**
+   - Successful SQL execution does **not** automatically mean the answer is correct; the result must be checked against the original user question.
+   - **Empty query results are not automatically errors**—they may be legitimate outcomes for the requested filter.
+   - Retries are capped at a strict configurable maximum and triggered **only** when there is a genuine validation error, execution error, or identifiable semantic mismatch (with structured error feedback returned to the correction step).
+7. **Abstention & Evidence-Backed Synthesis:** Unsupported questions result in an explicit abstention rather than invented answers. Supported results are synthesized with SQL, citation references, and Recharts-compatible chart metadata.
 
 ---
 
-## 8. Architectural Boundaries & Non-Goals
+## 5. Retrieval Configurations
 
-To maintain high research fidelity and execution discipline, the following boundaries are strictly enforced for V1:
+DataLens supports three **independently selectable** retrieval configurations for schema/document search and empirical comparison:
 
-- **Domain-Independent Architecture**: The ingestion, indexing, retrieval, and synthesis engines operate over general scientific PDF literature without hardcoded assumptions about specific research domains.
-- **No Remote APIs as Hard Dependencies**: IntelliAsk V1 runs fully on local computational resources (CPU/GPU) with local models via Ollama.
-- **No Premature Microservices or FastAPI**: All application logic runs as modular Python packages in the same process as the Streamlit application.
-- **No Complex Autonomous Multi-Agent Loops**: All retrieval and comparison pipelines are deterministic, controlled state machines rather than open-ended autonomous agents.
-- **Derived Indexes Reconstructible from SQLite**: Vector indices are never treated as the primary store of truth; they are always reconstructible from canonical SQLite tables.
+1. **Configuration 1 — Legacy Baseline (`backend/src/baseline/`):**
+   - `FAISS IndexFlatIP` + `all-MiniLM-L6-v2` (384-d) + BM25 (`rank-bm25`) + Reciprocal Rank Fusion (RRF, `k=60`).
+   - Retained from IntelliAsk (`src/qa_engine.py`, `src/lexical_retriever.py`) as an **independent retrieval implementation with no PostgreSQL or `pgvector` dependency**.
+2. **Configuration 2 — Modern Vector Retrieval (`backend/src/rag/`):**
+   - PostgreSQL 16 + `pgvector` + `BAAI/bge-small-en-v1.5` (384-d).
+3. **Configuration 3 — Modern Hybrid Retrieval (`backend/src/rag/`):**
+   - PostgreSQL 16 + `pgvector` (`BAAI/bge-small-en-v1.5`) + BM25 (`rank-bm25`) + Reciprocal Rank Fusion (RRF).
+
+> [!WARNING]
+> **Incompatible 384-d Vector Spaces:** Although both `all-MiniLM-L6-v2` and `BAAI/bge-small-en-v1.5` output 384-dimensional embeddings, their latent spaces are incompatible. Stored embeddings and vector indices must never be mixed or reused across models.
+
+---
+
+## 6. Document & Vector Storage Model *(Planned — Stages 5, 6)*
+
+DataLens separates document ingestion and retrieval artifacts into five distinct logical layers (without introducing an external object-storage service or a separate database):
+
+1. **Original Uploaded Business Documents:** Raw uploaded files (e.g., PDFs). *Design decision to be finalized during implementation (Stage 5/6):* whether originals are stored on a local/Docker filesystem volume with DB path references or as PostgreSQL records; no external object-storage service is planned.
+2. **Extracted Text & Document Metadata:** Normalized per-page/section text and document-level metadata (filename, content hash, ingestion timestamp, page count).
+3. **Text Chunks & Chunk Metadata:** Page/section-bounded chunks (`chunk_id`, `document_id`, `page_number` / section reference, character offsets).
+4. **Vector Embeddings in `pgvector`:** Dense `BAAI/bge-small-en-v1.5` embeddings stored in PostgreSQL `pgvector` tables (kept strictly separate from Configuration 1's independent FAISS index).
+5. **Citation References:** Traceable links connecting retrieved chunks back to their source document and page/section metadata for evidence-backed synthesis.
+
+---
+
+## 7. Database Interaction & MCP Integration *(Planned — Stages 5, 8)*
+
+- **PostgreSQL 16 + `pgvector`:** Stores both structured relational datasets (Chinook initially; OrbitIQ in Stage 13) and vector embeddings for schemas and supporting business documents.
+- **MCP Tool Boundary (`mcp` Python SDK):** Instead of embedding raw database drivers inside LLM prompt handlers, tools are exposed via MCP servers with typed Pydantic v2 input/output schemas:
+  - `list_tables` / `get_table_schema`
+  - `validate_sql` / `execute_readonly_sql`
+  - `search_knowledge` (supporting selectable retrieval configurations)
+  - `build_chart_spec`
+
+---
+
+## 8. Verification and Safety Boundaries
+
+1. **AST-Based Read-Only SQL Validation:** Only a single read-only SQL statement (`SELECT` or safe `WITH ... SELECT`) is permitted. Validation uses **proper SQL parsing / AST-based analysis** (never keyword checks alone) to reject **data-modifying CTEs**, multi-statement payloads, and prohibited operations (`INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `TRUNCATE`, `GRANT`, `COPY`). Every LLM-corrected query is re-validated before execution.
+2. **Database-Level Defense in Depth:** Queries execute using a **PostgreSQL read-only database role** inside **read-only transactions** (`READ ONLY`), enforcing configurable row limits (`LIMIT`) and `statement_timeout` bounds.
+3. **Evidence Sufficiency & Abstention:** Document-grounded claims pass through calibrated threshold and source-coverage checks (`citation.py` pattern). When neither SQL data nor retrieved documents support a claim, DataLens abstains explicitly rather than fabricating values.
+4. **Honest Limitations:** Verification checks mitigate—but do not eliminate—semantic misunderstandings in Text-to-SQL or subtle synthesis errors by small local LLMs.
