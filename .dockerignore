@@ -1,0 +1,66 @@
+# ── Root .dockerignore ────────────────────────────────────────────────────────
+# Applies to the backend build context (context: .)
+# Excludes files that are not needed inside the backend image.
+# Keep this list conservative: excluding a required file silently breaks builds.
+# ─────────────────────────────────────────────────────────────────────────────
+
+# ── Version control ───────────────────────────────────────────────────────────
+.git
+.gitignore
+
+# ── Environment & secrets ─────────────────────────────────────────────────────
+.env
+.env.*
+
+# ── Python caches & build artefacts ──────────────────────────────────────────
+__pycache__
+**/__pycache__
+*.py[cod]
+*.pyo
+*.pyd
+*.egg-info
+*.egg
+.eggs
+dist
+build
+.mypy_cache
+.ruff_cache
+
+# ── Test infrastructure ───────────────────────────────────────────────────────
+.pytest_cache
+
+# ── Virtual environments ──────────────────────────────────────────────────────
+venv
+.venv
+env
+
+# ── Frontend (node) — not needed in backend image ────────────────────────────
+frontend/node_modules
+frontend/dist
+frontend/.cache
+
+# ── Local databases and FAISS indices ────────────────────────────────────────
+*.db
+*.db-wal
+*.db-shm
+*.db.bak*
+*.index
+data/
+
+# ── OS / IDE ──────────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+.vscode
+.idea
+*.code-workspace
+
+# ── Docs, evaluation, scratch — not required at runtime ──────────────────────
+docs
+evaluation
+scratch
+*.log
+
+# ── Docker files themselves (no need to copy into image) ─────────────────────
+docker-compose.yml
+docker-compose*.yml
+.dockerignore

@@ -1,0 +1,33 @@
+# ── frontend/.dockerignore ────────────────────────────────────────────────────
+# Applies to the frontend build context (context: ./frontend).
+# This file is independent of the root .dockerignore.
+# ─────────────────────────────────────────────────────────────────────────────
+
+# ── Node dependencies (reinstalled inside image via npm ci) ──────────────────
+node_modules
+
+# ── Build output ──────────────────────────────────────────────────────────────
+dist
+
+# ── Vite / build caches ───────────────────────────────────────────────────────
+.cache
+.vite
+
+# ── Environment & secrets ─────────────────────────────────────────────────────
+.env
+.env.*
+
+# ── Version control ───────────────────────────────────────────────────────────
+.git
+.gitignore
+
+# ── OS / IDE ──────────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+.vscode
+.idea
+*.code-workspace
+
+# ── Logs ─────────────────────────────────────────────────────────────────────
+*.log
+npm-debug.log*

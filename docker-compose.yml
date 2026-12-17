@@ -1,0 +1,108 @@
+# ── DataLens — Docker Compose (Stage 4) ──────────────────────────────────────
+# Services:  postgres  |  backend  |  frontend
+# Network:   datalens-net  (isolated bridge)
+# Volumes:   pgdata (PostgreSQL data)  |  hf_cache (Hugging Face model cache)
+#
+# Usage:
+#   cp .env.example .env     # then edit .env with real values
+#   docker compose up -d --build
+# ─────────────────────────────────────────────────────────────────────────────
+
+services:
+
+  # ── PostgreSQL 16 + pgvector ───────────────────────────────────────────────
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB:       ${POSTGRES_DB}
+      POSTGRES_USER:     ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      # Persist PostgreSQL data across container recreation
+      - pgdata:/var/lib/postgresql/data
+      # Mount init scripts as read-only; runs only on first initialisation
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - datalens-net
+    # Port 5432 is intentionally NOT published to the host.
+    # Backend and future services connect via the internal datalens-net network.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+
+  # ── FastAPI Backend ────────────────────────────────────────────────────────
+  backend:
+    build:
+      context: .              # Repo root — required because requirements.txt is here
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${BACKEND_PORT:-8001}:8000"
+    environment:
+      # Ollama — host.docker.internal resolves to the host machine on Docker Desktop.
+      # On Linux Docker Engine the extra_hosts entry below maps the name.
+      OLLAMA_URL:   ${OLLAMA_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2:1b}
+      # SQLite database path (relative to WORKDIR /app inside the container)
+      PAPERS_DB_PATH: data/papers.db
+    volumes:
+      # Persist the Hugging Face / sentence-transformers model cache between runs
+      - hf_cache:/hf_cache
+    networks:
+      - datalens-net
+    # Map host.docker.internal → host gateway on Linux Docker Engine.
+    # Docker Desktop resolves this automatically; the mapping is harmless there.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # Backend does not use PostgreSQL yet (Stage 5), so no depends_on needed.
+    # Keeping this comment as a reminder for Stage 5.
+    healthcheck:
+      test:
+        - "CMD"
+        - "python"
+        - "-c"
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
+
+  # ── React / Vite Frontend ──────────────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend    # Frontend build context is scoped to frontend/
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-5173}:5173"
+    environment:
+      # Tells vite.config.ts to proxy /api to the backend service container,
+      # not to 127.0.0.1 (which would be the frontend container's own loopback).
+      VITE_API_PROXY_TARGET: ${VITE_API_PROXY_TARGET:-http://backend:8000}
+    networks:
+      - datalens-net
+    depends_on:
+      backend:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:5173/ > /dev/null 2>&1"]
+      interval: 20s
+      timeout: 10s
+      start_period: 40s
+      retries: 3
+
+# ── Named volumes ──────────────────────────────────────────────────────────
+volumes:
+  pgdata:
+    driver: local
+  hf_cache:
+    driver: local
+
+# ── Network ───────────────────────────────────────────────────────────────
+networks:
+  datalens-net:
+    driver: bridge
