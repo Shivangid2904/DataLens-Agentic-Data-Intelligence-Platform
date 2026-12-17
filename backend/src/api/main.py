@@ -21,6 +21,10 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend.src.api.config import APIConfig
+from backend.src.api.db_router import router as db_router
+from backend.src.db.config import PostgresConfig
+from backend.src.db.engine import dispose_engines, probe_admin_connection
+from backend.src.db.introspector import SchemaIntrospector
 from backend.src.api.schemas import (
     ClearHistoryResponse,
     ComponentStatus,
@@ -377,10 +381,34 @@ def create_app(config: Optional[APIConfig] = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        # Phase 2A: Explicitly lightweight startup — no ML models or PDFs loaded
+        # Stage 2A: lightweight startup — no ML models or PDFs loaded
         app.state.config = cfg
+
+        # Stage 5: PostgreSQL connection layer
+        # Only initialise if not already set (allows tests to inject a mock config)
+        if not getattr(app.state, "pg_config", None):
+            pg_cfg = PostgresConfig.from_env()
+            app.state.pg_config = pg_cfg
+            app.state.introspector = SchemaIntrospector(ttl_seconds=pg_cfg.schema_cache_ttl)
+        else:
+            pg_cfg = app.state.pg_config
+
+        if pg_cfg.enabled:
+            probe = await probe_admin_connection(pg_cfg)
+            if probe["connected"]:
+                import logging as _log
+                _log.getLogger(__name__).info(
+                    "PostgreSQL connected: %s", probe["version"]
+                )
+            else:
+                import logging as _log
+                _log.getLogger(__name__).warning(
+                    "PostgreSQL not reachable at startup: %s", probe["error"]
+                )
         yield
-        # Explicit clean teardown
+        # Shutdown: dispose PostgreSQL connection pools cleanly
+        if pg_cfg.enabled:
+            await dispose_engines()
 
     app = FastAPI(
         title=cfg.api_title,
@@ -415,11 +443,17 @@ def create_app(config: Optional[APIConfig] = None) -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def validation_exception_handler(request: Request, exc: RequestValidationError):
+        parts = []
+        for err in exc.errors():
+            loc = ".".join(str(p) for p in err.get("loc", []) if p != "body")
+            msg = err.get("msg", "Invalid value")
+            parts.append(f"{loc}: {msg}" if loc else msg)
+        detail = "; ".join(parts) if parts else "Invalid request payload."
         return JSONResponse(
             status_code=HTTP_422,
             content=ErrorResponse(
                 error="ValidationError",
-                detail=str(exc),
+                detail=detail,
                 status_code=HTTP_422,
             ).model_dump(),
         )
@@ -427,6 +461,10 @@ def create_app(config: Optional[APIConfig] = None) -> FastAPI:
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception):
+        import logging as _log
+        _log.getLogger(__name__).exception(
+            "Unhandled server error on %s %s", request.method, request.url.path
+        )
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content=ErrorResponse(
@@ -437,6 +475,9 @@ def create_app(config: Optional[APIConfig] = None) -> FastAPI:
         )
 
     # Foundational Endpoints
+    # Stage 5: Database router (/api/db/health, /api/db/schema)
+    app.include_router(db_router)
+
     @app.get(
         "/api/health",
         response_model=HealthResponse,

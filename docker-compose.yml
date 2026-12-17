@@ -43,11 +43,30 @@ services:
     ports:
       - "${BACKEND_PORT:-8001}:8000"
     environment:
-      # Ollama — host.docker.internal resolves to the host machine on Docker Desktop.
-      # On Linux Docker Engine the extra_hosts entry below maps the name.
-      OLLAMA_URL:   ${OLLAMA_URL:-http://host.docker.internal:11434}
+      # PostgreSQL connection
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
+      # Read-only SQL execution role
+      POSTGRES_READER_USER: ${POSTGRES_READER_USER:-datalens_reader}
+      POSTGRES_READER_PASSWORD: ${POSTGRES_READER_PASSWORD}
+
+      # SQL execution configuration
+      SQL_POOL_SIZE: ${SQL_POOL_SIZE:-10}
+      SQL_POOL_RECYCLE: ${SQL_POOL_RECYCLE:-1800}
+      SQL_QUERY_TIMEOUT_SECONDS: ${SQL_QUERY_TIMEOUT_SECONDS:-30}
+      SQL_MAX_RESULT_ROWS: ${SQL_MAX_RESULT_ROWS:-1000}
+      SQL_STRICT_MODE: ${SQL_STRICT_MODE:-false}
+      SCHEMA_CACHE_TTL_SECONDS: ${SCHEMA_CACHE_TTL_SECONDS:-300}
+
+      # Ollama
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2:1b}
-      # SQLite database path (relative to WORKDIR /app inside the container)
+
+      # Existing SQLite path
       PAPERS_DB_PATH: data/papers.db
     volumes:
       # Persist the Hugging Face / sentence-transformers model cache between runs

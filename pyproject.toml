@@ -1,3 +1,7 @@
 [tool.pytest.ini_options]
 testpaths = ["backend/tests"]
 pythonpath = ["."]
+asyncio_mode = "auto"
+markers = [
+    "postgres: marks tests that require a live PostgreSQL connection (deselect with -m 'not postgres')",
+]

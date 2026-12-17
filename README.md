@@ -166,7 +166,7 @@ DataLens/
 
 ## Datasets
 
-- **Initial Structured Dataset — Chinook *(Planned — Stage 5)*:** DataLens will start with the Chinook relational database (customers, invoices, invoice lines, tracks, albums, artists, genres, media types, playlists, and employees) to develop and benchmark Text-to-SQL, schema RAG, and analytics.
+- **Initial Structured Dataset — Chinook *(Completed — Stage 5)*:** DataLens uses the Chinook relational database (customers, invoices, invoice lines, tracks, albums, artists, genres, media types, playlists, and employees) for schema introspection, safe SQL execution, and upcoming Text-to-SQL benchmarking.
 - **Second Structured Dataset — OrbitIQ *(Planned — Stage 13)*:** OrbitIQ will be introduced in the final stage as a second database to validate schema generalization and multi-domain analytical workflows. OrbitIQ integration does not yet exist.
 
 ---
@@ -214,8 +214,8 @@ ollama pull llama3.2:1b
 | 1 | Git safeguards, backups and repository audit | Completed |
 | 2 | README and project documentation | Completed (`c77316f`) |
 | 3 | Repository restructuring | Completed |
-| 4 | Docker infrastructure | Planned |
-| 5 | PostgreSQL and safe SQL tools | Planned |
+| 4 | Docker infrastructure | Completed |
+| 5 | PostgreSQL and safe SQL tools | Completed (Waves 1–5) |
 | 6 | Retrieval engineering | Planned |
 | 7 | Text-to-SQL and 30-question benchmark | Planned |
 | 8 | MCP integration | Planned |

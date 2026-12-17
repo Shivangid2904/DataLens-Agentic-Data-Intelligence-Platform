@@ -1,6 +1,6 @@
 # DataLens — Rebuild Roadmap (13 Stages)
 
-> **Current Position:** Stages 1–3 Completed | Stages 4–13 Planned
+> **Current Position:** Stages 1–5 Completed | Stages 6–13 Planned
 > **Repository Strategy:** In-place transformation directly on `main` (existing IntelliAsk history preserved in Git; data/code/audit backups stored externally).
 
 ---
@@ -12,8 +12,8 @@
 | 1 | Git safeguards, backups and repository audit | **Completed** |
 | 2 | README and project documentation | **Completed** |
 | 3 | Repository restructuring | **Completed** |
-| 4 | Docker infrastructure | **Planned** |
-| 5 | PostgreSQL and safe SQL tools | **Planned** |
+| 4 | Docker infrastructure | **Completed** |
+| 5 | PostgreSQL and safe SQL tools | **Completed** |
 | 6 | Retrieval engineering | **Planned** |
 | 7 | Text-to-SQL and 30-question benchmark | **Planned** |
 | 8 | MCP integration | **Planned** |
@@ -53,19 +53,19 @@
 - **Acceptance Criteria:** Preserved FAISS + MiniLM baseline, FastAPI startup, targeted backend tests, and frontend lint/test/build pass.
 
 ### Stage 4 — Docker Infrastructure
-- **Status:** **Planned**
+- **Status:** **Completed**
 - **Deliverables:**
   - Minimal Docker service scaffolding in `docker-compose.yml` (PostgreSQL 16 + `pgvector` container, plus minimal backend/frontend service definitions to be populated in Stages 5–12 without implying unfinished application services are already implemented).
   - `.env.example` with non-secret defaults; `.gitignore` verified so `.env` files and secrets are never committed.
 - **Acceptance Criteria:** `docker compose config` validates cleanly, PostgreSQL + `pgvector` starts and passes health checks, and `.env` / secrets remain excluded from Git.
 
 ### Stage 5 — PostgreSQL and Safe SQL Tools
-- **Status:** **Planned**
+- **Status:** **Completed** (Waves 1–5)
 - **Deliverables:**
-  - `db/init/` initialization scripts loading `pgvector` extension and the **Chinook** relational dataset.
-  - Read-only database role and read-only transaction enforcement.
-  - `backend/src/db/` connection manager, schema inspector, and **SQL-parsing / AST-validated** read-only SQL executor (permitting only a single `SELECT` or safe `WITH ... SELECT`, rejecting data-modifying CTEs, DDL/DML, and multi-statement queries, with configurable row limits and statement timeouts).
-- **Acceptance Criteria:** Automated tests confirm AST validation rejects data-modifying CTEs, DDL/DML (`INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `TRUNCATE`, `GRANT`, `COPY`), and multi-statement payloads; PostgreSQL read-only role rejects writes; valid `SELECT` queries succeed against Chinook.
+  - `db/init/` and `scripts/apply_db_scripts.sh` / `scripts/load_chinook_data.py` / `scripts/verify_chinook.py` provisioning `pgvector`, `datalens_reader`, and the 11-table **Chinook** dataset.
+  - Read-only database role (`datalens_reader`) and explicit `SET TRANSACTION READ ONLY` + parameterized `statement_timeout` enforcement.
+  - `backend/src/db/` connection manager, schema introspector (`SchemaIntrospector`), **SQLGlot AST-validated** read-only SQL validator (`SQLValidator`), safe executor (`execute_query`), and `/api/db/health`, `/api/db/schema`, `/api/db/query` endpoints (`backend/src/api/db_router.py`).
+- **Acceptance Criteria:** Automated unit, Hypothesis property-based, and live `@pytest.mark.postgres` integration tests confirm AST validation rejects data-modifying CTEs, DDL/DML (`INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `TRUNCATE`, `GRANT`, `COPY`), and multi-statement payloads; PostgreSQL read-only role rejects writes; valid `SELECT` queries succeed against Chinook.
 
 ### Stage 6 — Retrieval Engineering
 - **Status:** **Planned**
