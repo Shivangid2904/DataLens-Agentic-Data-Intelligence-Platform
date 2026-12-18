@@ -1,0 +1,109 @@
+{
+  "terms": [
+    {
+      "term": "Revenue",
+      "definition": "Total money collected by the store from sales. In Chinook the canonical revenue measure is the sum of invoice totals, optionally restricted by date or billing country.",
+      "formula": "SELECT SUM(total) FROM invoice;",
+      "related_tables": ["invoice"],
+      "related_columns": ["invoice.total"]
+    },
+    {
+      "term": "Invoice total",
+      "definition": "The amount charged on a single purchase event, stored on the invoice header in the `total` column. Summing `invoice.total` yields revenue; each invoice fans out into one or more invoiceline rows.",
+      "formula": "SELECT invoiceid, total FROM invoice;",
+      "related_tables": ["invoice"],
+      "related_columns": ["invoice.invoiceid", "invoice.total"]
+    },
+    {
+      "term": "Invoice line amount",
+      "definition": "Line-level sales amount for one purchased track: unitprice multiplied by quantity from the invoiceline fact table. Used for track-, genre- or artist-level revenue attribution.",
+      "formula": "SELECT SUM(unitprice * quantity) FROM invoiceline;",
+      "related_tables": ["invoiceline"],
+      "related_columns": ["invoiceline.unitprice", "invoiceline.quantity"]
+    },
+    {
+      "term": "Customer lifetime spend",
+      "definition": "Aggregate value of all invoices raised to one customer across the whole history, i.e. SUM(invoice.total) grouped per customer. The canonical measure of customer value.",
+      "formula": "SELECT c.customerid, c.firstname, c.lastname, SUM(i.total) AS lifetime_spend FROM customer c JOIN invoice i ON i.customerid = c.customerid GROUP BY c.customerid, c.firstname, c.lastname ORDER BY lifetime_spend DESC;",
+      "related_tables": ["customer", "invoice"],
+      "related_columns": ["invoice.total", "customer.customerid"]
+    },
+    {
+      "term": "Track duration",
+      "definition": "Playback length of a track, stored in milliseconds in `track.milliseconds`. Convert to minutes by dividing by 60000; durations over 300000 ms exceed five minutes.",
+      "formula": "SELECT AVG(milliseconds) / 60000.0 AS avg_minutes FROM track;",
+      "related_tables": ["track"],
+      "related_columns": ["track.milliseconds"]
+    },
+    {
+      "term": "Employee reporting hierarchy",
+      "definition": "Self-referencing management structure on the employee table: `reportsto` points at the manager's employeeid and is NULL for the top of the hierarchy. Traversed with a self-join; depth requires recursive CTEs.",
+      "formula": "SELECT e.firstname || ' ' || e.lastname AS employee, m.firstname || ' ' || m.lastname AS manager FROM employee e LEFT JOIN employee m ON e.reportsto = m.employeeid;",
+      "related_tables": ["employee"],
+      "related_columns": ["employee.employeeid", "employee.reportsto"]
+    },
+    {
+      "term": "Sales per support representative",
+      "definition": "Revenue attributed to the sales employee assigned to each customer via `customer.supportrepid`. Join customer to employee for rep identity, then customer to invoice for amounts.",
+      "formula": "SELECT e.firstname, e.lastname, SUM(i.total) AS sales FROM employee e JOIN customer c ON c.supportrepid = e.employeeid JOIN invoice i ON i.customerid = c.customerid GROUP BY e.employeeid, e.firstname, e.lastname ORDER BY sales DESC;",
+      "related_tables": ["employee", "customer", "invoice"],
+      "related_columns": ["customer.supportrepid", "invoice.total"]
+    },
+    {
+      "term": "Top-selling artist",
+      "definition": "Artist ranked by revenue derived from invoice lines: join invoiceline to track to album to artist and sum unitprice * quantity. Album-count or track-count rankings use the same chain without amounts.",
+      "formula": "SELECT ar.name, SUM(il.unitprice * il.quantity) AS revenue FROM invoiceline il JOIN track t ON t.trackid = il.trackid JOIN album al ON al.albumid = t.albumid JOIN artist ar ON ar.artistid = al.artistid GROUP BY ar.artistid, ar.name ORDER BY revenue DESC;",
+      "related_tables": ["artist", "album", "track", "invoiceline"],
+      "related_columns": ["invoiceline.unitprice", "invoiceline.quantity", "album.artistid"]
+    },
+    {
+      "term": "Genre popularity",
+      "definition": "Relative weight of a musical genre, measured either by track count (join track to genre) or by revenue (extend the chain through invoiceline). Both rankings start from track.genreid.",
+      "formula": "SELECT g.name, COUNT(*) AS tracks FROM track t JOIN genre g ON g.genreid = t.genreid GROUP BY g.genreid, g.name ORDER BY tracks DESC;",
+      "related_tables": ["track", "genre"],
+      "related_columns": ["track.genreid", "genre.name"]
+    },
+    {
+      "term": "Playlist length",
+      "definition": "Number of tracks in a playlist, computed by counting playlisttrack rows per playlistid; optionally summed with track.milliseconds for total listening time.",
+      "formula": "SELECT p.name, COUNT(*) AS track_count FROM playlist p JOIN playlisttrack pt ON pt.playlistid = p.playlistid GROUP BY p.playlistid, p.name;",
+      "related_tables": ["playlist", "playlisttrack"],
+      "related_columns": ["playlisttrack.playlistid"]
+    },
+    {
+      "term": "Media type distribution",
+      "definition": "Share of tracks sold per purchase format. Join track to mediatype on mediatypeid; can be measured by track count or by invoiceline revenue.",
+      "formula": "SELECT mt.name, COUNT(*) AS tracks FROM track t JOIN mediatype mt ON mt.mediatypeid = t.mediatypeid GROUP BY mt.mediatypeid, mt.name;",
+      "related_tables": ["track", "mediatype"],
+      "related_columns": ["track.mediatypeid", "mediatype.name"]
+    },
+    {
+      "term": "Revenue by billing country",
+      "definition": "Geographic revenue breakdown using the invoice's denormalised billing dimensions (billingcountry, billingcity, billingstate) rather than the customer's home address.",
+      "formula": "SELECT billingcountry, SUM(total) AS revenue FROM invoice GROUP BY billingcountry ORDER BY revenue DESC;",
+      "related_tables": ["invoice"],
+      "related_columns": ["invoice.billingcountry", "invoice.total"]
+    },
+    {
+      "term": "Monthly revenue trend",
+      "definition": "Time series of revenue bucketed by calendar month using date_trunc('month', invoicedate); the standard template for Chinook time-series analysis.",
+      "formula": "SELECT date_trunc('month', invoicedate) AS month, SUM(total) AS revenue FROM invoice GROUP BY 1 ORDER BY 1;",
+      "related_tables": ["invoice"],
+      "related_columns": ["invoice.invoicedate", "invoice.total"]
+    },
+    {
+      "term": "Average unit price",
+      "definition": "Mean per-track price in the catalogue (track.unitprice) or as actually charged on sales lines (invoiceline.unitprice). The two can differ when prices change over time.",
+      "formula": "SELECT AVG(unitprice) FROM track;",
+      "related_tables": ["track", "invoiceline"],
+      "related_columns": ["track.unitprice", "invoiceline.unitprice"]
+    },
+    {
+      "term": "Customers without purchases",
+      "definition": "Customers who have never been invoiced, found by LEFT JOIN customer to invoice and filtering for NULL invoiceid; the standard anti-join pattern in Chinook.",
+      "formula": "SELECT c.firstname, c.lastname FROM customer c LEFT JOIN invoice i ON i.customerid = c.customerid WHERE i.invoiceid IS NULL;",
+      "related_tables": ["customer", "invoice"],
+      "related_columns": ["customer.customerid", "invoice.invoiceid"]
+    }
+  ]
+}

@@ -2,6 +2,7 @@
 testpaths = ["backend/tests"]
 pythonpath = ["."]
 asyncio_mode = "auto"
+asyncio_default_test_loop_scope = "module"
 markers = [
     "postgres: marks tests that require a live PostgreSQL connection (deselect with -m 'not postgres')",
 ]

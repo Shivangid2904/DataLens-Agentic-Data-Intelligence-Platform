@@ -1,0 +1,424 @@
+{
+  "version": "1.0",
+  "corpus_version": "stage6-wave1",
+  "description": "Retrieval benchmark for DataLens Stage 6 — Chinook database corpus. All chunk IDs are grounded in the actual Stage 6 corpus produced by backend/src/rag/corpus.py.",
+  "relevance_grades": {
+    "3": "Highly relevant — directly answers the query",
+    "2": "Relevant — substantially useful",
+    "1": "Partially relevant — tangentially related",
+    "0": "Irrelevant"
+  },
+  "queries": [
+    {
+      "query_id": "q01",
+      "query": "What columns does the artist table contain?",
+      "category": "column_discovery",
+      "relevant_chunks": [
+        {"chunk_id": "schema_table_0ae5af94f466365f", "grade": 3}
+      ]
+    },
+    {
+      "query_id": "q02",
+      "query": "Which table stores music albums and what is its primary key?",
+      "category": "primary_key_relationship",
+      "relevant_chunks": [
+        {"chunk_id": "schema_table_9393228bcf59ff89", "grade": 3}
+      ]
+    },
+    {
+      "query_id": "q03",
+      "query": "How is a track linked to its genre and media type?",
+      "category": "foreign_key_relationship",
+      "relevant_chunks": [
+        {"chunk_id": "schema_table_a67dfed75e7cb2f5", "grade": 3},
+        {"chunk_id": "schema_table_2267b7206135c2f6", "grade": 2},
+        {"chunk_id": "schema_table_357590187b191cbc", "grade": 2}
+      ]
+    },
+    {
+      "query_id": "q04",
+      "query": "What path joins invoiceline to artist for revenue attribution?",
+      "category": "join_path_discovery",
+      "relevant_chunks": [
+        {"chunk_id": "schema_table_458b0e7164e29e14", "grade": 3},
+        {"chunk_id": "schema_table_a67dfed75e7cb2f5", "grade": 2},
+        {"chunk_id": "schema_table_9393228bcf59ff89", "grade": 2},
+        {"chunk_id": "schema_table_0ae5af94f466365f", "grade": 1},
+        {"chunk_id": "business_glossary_78bb63497d4e0511", "grade": 2}
+      ]
+    },
+    {
+      "query_id": "q05",
+      "query": "What is the composite primary key of the playlisttrack table?",
+      "category": "composite_key_understanding",
+      "relevant_chunks": [
+        {"chunk_id": "schema_table_2b3496f162e5181d", "grade": 3}
+      ]
+    },
+    {
+      "query_id": "q06",
+      "query": "How does the employee table represent a management hierarchy?",
+      "category": "foreign_key_relationship",
+      "relevant_chunks": [
+        {"chunk_id": "schema_table_45e07708541a6892", "grade": 3},
+        {"chunk_id": "business_glossary_0d142c46156e2fef", "grade": 3}
+      ]
+    },
+    {
+      "query_id": "q07",
+      "query": "Which column holds the total amount on a purchase invoice?",
+      "category": "column_discovery",
+      "relevant_chunks": [
+        {"chunk_id": "schema_table_2c7174a502827358", "grade": 3},
+        {"chunk_id": "business_glossary_a7439a581d4e480a", "grade": 3},
+        {"chunk_id": "business_glossary_4f9f775437705949", "grade": 2}
+      ]
+    },
+    {
+      "query_id": "q08",
+      "query": "What tables would I join to count tracks per playlist?",
+      "category": "join_path_discovery",
+      "relevant_chunks": [
+        {"chunk_id": "schema_table_2b3496f162e5181d", "grade": 3},
+        {"chunk_id": "schema_table_c6c4de59a7da496a", "grade": 3},
+        {"chunk_id": "business_glossary_3ce904b35b43f837", "grade": 2},
+        {"chunk_id": "sql_example_520660255ace4814", "grade": 3}
+      ]
+    },
+    {
+      "query_id": "q09",
+      "query": "What is total revenue in the Chinook database?",
+      "category": "business_terminology",
+      "relevant_chunks": [
+        {"chunk_id": "business_glossary_4f9f775437705949", "grade": 3},
+        {"chunk_id": "business_glossary_a7439a581d4e480a", "grade": 2},
+        {"chunk_id": "sql_example_78e0524727faa11a", "grade": 3},
+        {"chunk_id": "schema_table_2c7174a502827358", "grade": 2}
+      ]
+    },
+    {
+      "query_id": "q10",
+      "query": "How do I calculate customer lifetime spend?",
+      "category": "business_terminology",
+      "relevant_chunks": [
+        {"chunk_id": "business_glossary_03cbb325ea24593d", "grade": 3},
+        {"chunk_id": "sql_example_0c640d563e8eec8f", "grade": 3},
+        {"chunk_id": "schema_table_2c7174a502827358", "grade": 2},
+        {"chunk_id": "schema_table_3355e1cc27a23332", "grade": 2}
+      ]
+    },
+    {
+      "query_id": "q11",
+      "query": "Show me a SQL query that breaks down revenue by country.",
+      "category": "sql_example_retrieval",
+      "relevant_chunks": [
+        {"chunk_id": "sql_example_52ae51cf99df1f36", "grade": 3},
+        {"chunk_id": "business_glossary_1776d9ea2c0efb0d", "grade": 3},
+        {"chunk_id": "schema_table_2c7174a502827358", "grade": 2}
+      ]
+    },
+    {
+      "query_id": "q12",
+      "query": "How many tracks does each genre have?",
+      "category": "sql_example_retrieval",
+      "relevant_chunks": [
+        {"chunk_id": "sql_example_3d6f085f6a51878a", "grade": 3},
+        {"chunk_id": "business_glossary_01edc1d6096f0912", "grade": 3},
+        {"chunk_id": "schema_table_2267b7206135c2f6", "grade": 2},
+        {"chunk_id": "schema_table_a67dfed75e7cb2f5", "grade": 2}
+      ]
+    },
+    {
+      "query_id": "q13",
+      "query": "Which artists generated the most sales revenue?",
+      "category": "multi_table_analytical",
+      "relevant_chunks": [
+        {"chunk_id": "sql_example_6e1d62be12837fd9", "grade": 3},
+        {"chunk_id": "business_glossary_78bb63497d4e0511", "grade": 3},
+        {"chunk_id": "schema_table_458b0e7164e29e14", "grade": 2},
+        {"chunk_id": "schema_table_a67dfed75e7cb2f5", "grade": 2},
+        {"chunk_id": "schema_table_9393228bcf59ff89", "grade": 1}
+      ]
+    },
+    {
+      "query_id": "q14",
+      "query": "What is the duration of tracks stored in milliseconds?",
+      "category": "column_discovery",
+      "relevant_chunks": [
+        {"chunk_id": "business_glossary_12795d3b4ee184bb", "grade": 3},
+        {"chunk_id": "schema_table_a67dfed75e7cb2f5", "grade": 3},
+        {"chunk_id": "sql_example_97041559f9505f50", "grade": 2}
+      ]
+    },
+    {
+      "query_id": "q15",
+      "query": "Using a CTE, rank the longest tracks within each genre.",
+      "category": "sql_example_retrieval",
+      "relevant_chunks": [
+        {"chunk_id": "sql_example_8806eb9c4dba8dcc", "grade": 3},
+        {"chunk_id": "schema_table_a67dfed75e7cb2f5", "grade": 2},
+        {"chunk_id": "schema_table_2267b7206135c2f6", "grade": 2}
+      ]
+    },
+    {
+      "query_id": "q16",
+      "query": "How do I get monthly revenue trends over time?",
+      "category": "business_terminology",
+      "relevant_chunks": [
+        {"chunk_id": "business_glossary_76baea8300302aba", "grade": 3},
+        {"chunk_id": "sql_example_4da7880b2b629bcb", "grade": 3},
+        {"chunk_id": "schema_table_2c7174a502827358", "grade": 2}
+      ]
+    },
+    {
+      "query_id": "q17",
+      "query": "What foreign key connects customer to employee?",
+      "category": "foreign_key_relationship",
+      "relevant_chunks": [
+        {"chunk_id": "schema_table_3355e1cc27a23332", "grade": 3},
+        {"chunk_id": "schema_table_45e07708541a6892", "grade": 2},
+        {"chunk_id": "business_glossary_d66aa8c94377bc42", "grade": 2}
+      ]
+    },
+    {
+      "query_id": "q18",
+      "query": "How many customers does each sales representative support?",
+      "category": "sql_example_retrieval",
+      "relevant_chunks": [
+        {"chunk_id": "sql_example_040bbab69c22a84d", "grade": 3},
+        {"chunk_id": "business_glossary_d66aa8c94377bc42", "grade": 3},
+        {"chunk_id": "schema_table_3355e1cc27a23332", "grade": 2},
+        {"chunk_id": "schema_table_45e07708541a6892", "grade": 2}
+      ]
+    },
+    {
+      "query_id": "q19",
+      "query": "What tables are involved in a track purchase invoice?",
+      "category": "table_discovery",
+      "relevant_chunks": [
+        {"chunk_id": "schema_table_458b0e7164e29e14", "grade": 3},
+        {"chunk_id": "schema_table_2c7174a502827358", "grade": 3},
+        {"chunk_id": "schema_table_a67dfed75e7cb2f5", "grade": 2}
+      ]
+    },
+    {
+      "query_id": "q20",
+      "query": "What is the average unit price across different media types?",
+      "category": "multi_table_analytical",
+      "relevant_chunks": [
+        {"chunk_id": "sql_example_cd853fce78658ff0", "grade": 3},
+        {"chunk_id": "business_glossary_7010eaedae1548ea", "grade": 2},
+        {"chunk_id": "schema_table_357590187b191cbc", "grade": 2},
+        {"chunk_id": "business_glossary_8c20aad9f55aa106", "grade": 2}
+      ]
+    },
+    {
+      "query_id": "q21",
+      "query": "Which customers have never placed an order?",
+      "category": "sql_example_retrieval",
+      "relevant_chunks": [
+        {"chunk_id": "sql_example_8768fa4f15ee3b73", "grade": 3},
+        {"chunk_id": "business_glossary_28462869abf94088", "grade": 3},
+        {"chunk_id": "schema_table_3355e1cc27a23332", "grade": 2}
+      ]
+    },
+    {
+      "query_id": "q22",
+      "query": "Explain the revenue billing country breakdown.",
+      "category": "business_terminology",
+      "relevant_chunks": [
+        {"chunk_id": "business_glossary_1776d9ea2c0efb0d", "grade": 3},
+        {"chunk_id": "sql_example_52ae51cf99df1f36", "grade": 2},
+        {"chunk_id": "schema_table_2c7174a502827358", "grade": 2}
+      ]
+    },
+    {
+      "query_id": "q23",
+      "query": "What is the difference between invoice and invoiceline?",
+      "category": "table_discovery",
+      "relevant_chunks": [
+        {"chunk_id": "schema_table_2c7174a502827358", "grade": 3},
+        {"chunk_id": "schema_table_458b0e7164e29e14", "grade": 3},
+        {"chunk_id": "business_glossary_26bbe57226f3365f", "grade": 2}
+      ]
+    },
+    {
+      "query_id": "q24",
+      "query": "How is track sales revenue attributed per artist?",
+      "category": "multi_table_analytical",
+      "relevant_chunks": [
+        {"chunk_id": "business_glossary_78bb63497d4e0511", "grade": 3},
+        {"chunk_id": "sql_example_6e1d62be12837fd9", "grade": 3},
+        {"chunk_id": "schema_table_458b0e7164e29e14", "grade": 2},
+        {"chunk_id": "schema_table_a67dfed75e7cb2f5", "grade": 2},
+        {"chunk_id": "schema_table_9393228bcf59ff89", "grade": 1},
+        {"chunk_id": "schema_table_0ae5af94f466365f", "grade": 1}
+      ]
+    },
+    {
+      "query_id": "q25",
+      "query": "What field stores when an employee was hired?",
+      "category": "column_discovery",
+      "relevant_chunks": [
+        {"chunk_id": "schema_table_45e07708541a6892", "grade": 3}
+      ]
+    },
+    {
+      "query_id": "q26",
+      "query": "Which genres have sold the most tracks?",
+      "category": "multi_table_analytical",
+      "relevant_chunks": [
+        {"chunk_id": "sql_example_ca9a2670899dbce3", "grade": 3},
+        {"chunk_id": "business_glossary_01edc1d6096f0912", "grade": 3},
+        {"chunk_id": "schema_table_2267b7206135c2f6", "grade": 2},
+        {"chunk_id": "schema_table_a67dfed75e7cb2f5", "grade": 2},
+        {"chunk_id": "schema_table_458b0e7164e29e14", "grade": 2}
+      ]
+    },
+    {
+      "query_id": "q27",
+      "query": "What billing address fields are stored on an invoice?",
+      "category": "column_discovery",
+      "relevant_chunks": [
+        {"chunk_id": "schema_table_2c7174a502827358", "grade": 3}
+      ]
+    },
+    {
+      "query_id": "q28",
+      "query": "Show SQL that finds top spenders in a specific year.",
+      "category": "sql_example_retrieval",
+      "relevant_chunks": [
+        {"chunk_id": "sql_example_9ae39404f150f937", "grade": 3},
+        {"chunk_id": "business_glossary_03cbb325ea24593d", "grade": 2},
+        {"chunk_id": "schema_table_2c7174a502827358", "grade": 2}
+      ]
+    },
+    {
+      "query_id": "q29",
+      "query": "How is the playlist membership tracked in the database?",
+      "category": "table_discovery",
+      "relevant_chunks": [
+        {"chunk_id": "schema_table_2b3496f162e5181d", "grade": 3},
+        {"chunk_id": "schema_table_c6c4de59a7da496a", "grade": 2},
+        {"chunk_id": "business_glossary_3ce904b35b43f837", "grade": 2}
+      ]
+    },
+    {
+      "query_id": "q30",
+      "query": "What is the invoice line amount metric?",
+      "category": "business_terminology",
+      "relevant_chunks": [
+        {"chunk_id": "business_glossary_26bbe57226f3365f", "grade": 3},
+        {"chunk_id": "schema_table_458b0e7164e29e14", "grade": 2}
+      ]
+    },
+    {
+      "query_id": "q31",
+      "query": "What city columns are on the customer table?",
+      "category": "column_discovery",
+      "relevant_chunks": [
+        {"chunk_id": "schema_table_3355e1cc27a23332", "grade": 3}
+      ]
+    },
+    {
+      "query_id": "q32",
+      "query": "How do I self-join the employee table to get manager names?",
+      "category": "join_path_discovery",
+      "relevant_chunks": [
+        {"chunk_id": "sql_example_5669af67db447d06", "grade": 3},
+        {"chunk_id": "business_glossary_0d142c46156e2fef", "grade": 3},
+        {"chunk_id": "schema_table_45e07708541a6892", "grade": 3}
+      ]
+    },
+    {
+      "query_id": "q33",
+      "query": "Which billing cities appear most often across invoices?",
+      "category": "sql_example_retrieval",
+      "relevant_chunks": [
+        {"chunk_id": "sql_example_728e1f7e81885cd1", "grade": 3},
+        {"chunk_id": "schema_table_2c7174a502827358", "grade": 2}
+      ]
+    },
+    {
+      "query_id": "q34",
+      "query": "What tables store information about music genre and format?",
+      "category": "table_discovery",
+      "relevant_chunks": [
+        {"chunk_id": "schema_table_2267b7206135c2f6", "grade": 3},
+        {"chunk_id": "schema_table_357590187b191cbc", "grade": 3},
+        {"chunk_id": "schema_table_a67dfed75e7cb2f5", "grade": 2}
+      ]
+    },
+    {
+      "query_id": "q35",
+      "query": "How does revenue relate to invoice totals vs line amounts?",
+      "category": "ambiguous_related_terminology",
+      "relevant_chunks": [
+        {"chunk_id": "business_glossary_4f9f775437705949", "grade": 3},
+        {"chunk_id": "business_glossary_a7439a581d4e480a", "grade": 3},
+        {"chunk_id": "business_glossary_26bbe57226f3365f", "grade": 3},
+        {"chunk_id": "schema_table_2c7174a502827358", "grade": 2},
+        {"chunk_id": "schema_table_458b0e7164e29e14", "grade": 2}
+      ]
+    },
+    {
+      "query_id": "q36",
+      "query": "What is the difference between track price and invoice line price?",
+      "category": "ambiguous_related_terminology",
+      "relevant_chunks": [
+        {"chunk_id": "schema_table_a67dfed75e7cb2f5", "grade": 3},
+        {"chunk_id": "schema_table_458b0e7164e29e14", "grade": 3},
+        {"chunk_id": "business_glossary_8c20aad9f55aa106", "grade": 2}
+      ]
+    },
+    {
+      "query_id": "q37",
+      "query": "How do playlists and tracks relate to each other?",
+      "category": "foreign_key_relationship",
+      "relevant_chunks": [
+        {"chunk_id": "schema_table_2b3496f162e5181d", "grade": 3},
+        {"chunk_id": "schema_table_c6c4de59a7da496a", "grade": 2},
+        {"chunk_id": "schema_table_a67dfed75e7cb2f5", "grade": 1}
+      ]
+    },
+    {
+      "query_id": "q38",
+      "query": "metadata_filter_test: schema docs about invoice table only",
+      "category": "metadata_filter_test",
+      "relevant_chunks": [
+        {"chunk_id": "schema_table_2c7174a502827358", "grade": 3}
+      ],
+      "metadata_filter_case": {
+        "doc_type": "schema_table",
+        "table_name": "invoice"
+      }
+    },
+    {
+      "query_id": "q39",
+      "query": "metadata_filter_test: business glossary entries about revenue",
+      "category": "metadata_filter_test",
+      "relevant_chunks": [
+        {"chunk_id": "business_glossary_4f9f775437705949", "grade": 3},
+        {"chunk_id": "business_glossary_a7439a581d4e480a", "grade": 2}
+      ],
+      "metadata_filter_case": {
+        "doc_type": "business_glossary"
+      }
+    },
+    {
+      "query_id": "q40",
+      "query": "metadata_filter_test: SQL examples that touch the customer table",
+      "category": "metadata_filter_test",
+      "relevant_chunks": [
+        {"chunk_id": "sql_example_0c640d563e8eec8f", "grade": 3},
+        {"chunk_id": "sql_example_040bbab69c22a84d", "grade": 3},
+        {"chunk_id": "sql_example_8768fa4f15ee3b73", "grade": 3},
+        {"chunk_id": "sql_example_9ae39404f150f937", "grade": 2}
+      ],
+      "metadata_filter_case": {
+        "doc_type": "sql_example",
+        "table_name": "customer"
+      }
+    }
+  ]
+}

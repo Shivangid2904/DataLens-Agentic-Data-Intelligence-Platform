@@ -1,0 +1,140 @@
+{
+  "examples": [
+    {
+      "example_id": "ex01",
+      "question": "What is the total revenue of the store?",
+      "sql": "SELECT SUM(total) AS total_revenue FROM invoice;",
+      "tables": ["invoice"],
+      "columns": ["invoice.total"],
+      "notes": "Simplest aggregation; header-level revenue measure."
+    },
+    {
+      "example_id": "ex02",
+      "question": "Show revenue broken down by billing country, highest first.",
+      "sql": "SELECT billingcountry, SUM(total) AS revenue FROM invoice GROUP BY billingcountry ORDER BY revenue DESC;",
+      "tables": ["invoice"],
+      "columns": ["invoice.billingcountry", "invoice.total"],
+      "notes": "Group-by with denormalised billing dimension."
+    },
+    {
+      "example_id": "ex03",
+      "question": "Which five artists have the most albums in the catalogue?",
+      "sql": "SELECT ar.name AS artist, COUNT(al.albumid) AS album_count FROM artist ar JOIN album al ON al.artistid = ar.artistid GROUP BY ar.artistid, ar.name ORDER BY album_count DESC, artist LIMIT 5;",
+      "tables": ["artist", "album"],
+      "columns": ["artist.name", "album.albumid", "album.artistid"],
+      "notes": "Two-table join with aggregation and LIMIT."
+    },
+    {
+      "example_id": "ex04",
+      "question": "How many tracks does each genre contain?",
+      "sql": "SELECT g.name AS genre, COUNT(t.trackid) AS track_count FROM genre g LEFT JOIN track t ON t.genreid = g.genreid GROUP BY g.genreid, g.name ORDER BY track_count DESC;",
+      "tables": ["genre", "track"],
+      "columns": ["genre.name", "track.trackid", "track.genreid"],
+      "notes": "LEFT JOIN keeps genres with no tracks."
+    },
+    {
+      "example_id": "ex05",
+      "question": "List all tracks longer than five minutes.",
+      "sql": "SELECT name, milliseconds / 60000.0 AS minutes FROM track WHERE milliseconds > 300000 ORDER BY milliseconds DESC;",
+      "tables": ["track"],
+      "columns": ["track.name", "track.milliseconds"],
+      "notes": "Numeric filter with unit conversion."
+    },
+    {
+      "example_id": "ex06",
+      "question": "What is the lifetime spend of each customer?",
+      "sql": "SELECT c.customerid, c.firstname || ' ' || c.lastname AS customer, SUM(i.total) AS lifetime_spend FROM customer c JOIN invoice i ON i.customerid = c.customerid GROUP BY c.customerid, c.firstname, c.lastname ORDER BY lifetime_spend DESC;",
+      "tables": ["customer", "invoice"],
+      "columns": ["customer.customerid", "customer.firstname", "customer.lastname", "invoice.customerid", "invoice.total"],
+      "notes": "Canonical customer-value query."
+    },
+    {
+      "example_id": "ex07",
+      "question": "Which customers spent the most during 2013?",
+      "sql": "SELECT c.firstname || ' ' || c.lastname AS customer, SUM(i.total) AS spend_2013 FROM customer c JOIN invoice i ON i.customerid = c.customerid WHERE i.invoicedate >= '2013-01-01' AND i.invoicedate < '2014-01-01' GROUP BY c.customerid, c.firstname, c.lastname ORDER BY spend_2013 DESC LIMIT 10;",
+      "tables": ["customer", "invoice"],
+      "columns": ["invoice.invoicedate", "invoice.total", "customer.customerid"],
+      "notes": "Date-range filtering on invoicedate."
+    },
+    {
+      "example_id": "ex08",
+      "question": "Show each employee together with the name of their manager.",
+      "sql": "SELECT e.firstname || ' ' || e.lastname AS employee, m.firstname || ' ' || m.lastname AS manager FROM employee e LEFT JOIN employee m ON e.reportsto = m.employeeid ORDER BY employee;",
+      "tables": ["employee"],
+      "columns": ["employee.employeeid", "employee.reportsto", "employee.firstname", "employee.lastname"],
+      "notes": "Self-join across the reportsto hierarchy."
+    },
+    {
+      "example_id": "ex09",
+      "question": "How many customers does each support representative look after?",
+      "sql": "SELECT e.firstname || ' ' || e.lastname AS support_rep, COUNT(c.customerid) AS customer_count FROM employee e LEFT JOIN customer c ON c.supportrepid = e.employeeid GROUP BY e.employeeid, e.firstname, e.lastname ORDER BY customer_count DESC;",
+      "tables": ["employee", "customer"],
+      "columns": ["customer.supportrepid", "customer.customerid", "employee.employeeid"],
+      "notes": "LEFT JOIN retains reps with zero customers."
+    },
+    {
+      "example_id": "ex10",
+      "question": "Which billing cities appear most often across invoices?",
+      "sql": "SELECT billingcity, COUNT(*) AS invoice_count FROM invoice WHERE billingcity IS NOT NULL GROUP BY billingcity ORDER BY invoice_count DESC LIMIT 10;",
+      "tables": ["invoice"],
+      "columns": ["invoice.billingcity", "invoice.invoiceid"],
+      "notes": "NULL-aware grouping over a billing dimension."
+    },
+    {
+      "example_id": "ex11",
+      "question": "What is the average catalogue price per media type?",
+      "sql": "SELECT mt.name AS media_type, AVG(t.unitprice) AS avg_price FROM mediatype mt JOIN track t ON t.mediatypeid = mt.mediatypeid GROUP BY mt.mediatypeid, mt.name ORDER BY avg_price DESC;",
+      "tables": ["mediatype", "track"],
+      "columns": ["track.mediatypeid", "track.unitprice", "mediatype.name"],
+      "notes": "Aggregation across a lookup-table join."
+    },
+    {
+      "example_id": "ex12",
+      "question": "List playlists with the number of tracks they contain.",
+      "sql": "SELECT p.playlistid, p.name AS playlist, COUNT(pt.trackid) AS track_count FROM playlist p LEFT JOIN playlisttrack pt ON pt.playlistid = p.playlistid GROUP BY p.playlistid, p.name ORDER BY track_count DESC;",
+      "tables": ["playlist", "playlisttrack"],
+      "columns": ["playlist.playlistid", "playlist.name", "playlisttrack.playlistid", "playlisttrack.trackid"],
+      "notes": "Association-table aggregation."
+    },
+    {
+      "example_id": "ex13",
+      "question": "Using a CTE, rank the three longest tracks of each genre.",
+      "sql": "WITH ranked AS (SELECT t.name AS track, g.name AS genre, t.milliseconds, ROW_NUMBER() OVER (PARTITION BY t.genreid ORDER BY t.milliseconds DESC) AS rn FROM track t JOIN genre g ON g.genreid = t.genreid) SELECT genre, track, milliseconds / 60000.0 AS minutes FROM ranked WHERE rn <= 3 ORDER BY genre, minutes DESC;",
+      "tables": ["track", "genre"],
+      "columns": ["track.milliseconds", "track.genreid", "genre.name"],
+      "notes": "CTE plus window function partitioned by genre."
+    },
+    {
+      "example_id": "ex14",
+      "question": "How did revenue evolve month by month?",
+      "sql": "SELECT date_trunc('month', invoicedate) AS month, SUM(total) AS revenue FROM invoice GROUP BY 1 ORDER BY 1;",
+      "tables": ["invoice"],
+      "columns": ["invoice.invoicedate", "invoice.total"],
+      "notes": "Time-series bucketing with date_trunc."
+    },
+    {
+      "example_id": "ex15",
+      "question": "Which genres generated the most revenue from actual sales?",
+      "sql": "SELECT g.name AS genre, SUM(il.unitprice * il.quantity) AS revenue FROM invoiceline il JOIN track t ON t.trackid = il.trackid JOIN genre g ON g.genreid = t.genreid GROUP BY g.genreid, g.name ORDER BY revenue DESC;",
+      "tables": ["invoiceline", "track", "genre"],
+      "columns": ["invoiceline.unitprice", "invoiceline.quantity", "invoiceline.trackid", "track.genreid", "genre.name"],
+      "notes": "Four-hop revenue attribution starting at the fact table."
+    },
+    {
+      "example_id": "ex16",
+      "question": "Which artists earned the most from track sales?",
+      "sql": "SELECT ar.name AS artist, SUM(il.unitprice * il.quantity) AS revenue FROM invoiceline il JOIN track t ON t.trackid = il.trackid JOIN album al ON al.albumid = t.albumid JOIN artist ar ON ar.artistid = al.artistid GROUP BY ar.artistid, ar.name ORDER BY revenue DESC LIMIT 10;",
+      "tables": ["invoiceline", "track", "album", "artist"],
+      "columns": ["invoiceline.unitprice", "invoiceline.quantity", "track.albumid", "album.artistid", "artist.name"],
+      "notes": "Full sales chain from invoice line to artist."
+    },
+    {
+      "example_id": "ex17",
+      "question": "Which customers have never placed an order?",
+      "sql": "SELECT c.customerid, c.firstname || ' ' || c.lastname AS customer FROM customer c LEFT JOIN invoice i ON i.customerid = c.customerid WHERE i.invoiceid IS NULL ORDER BY c.customerid;",
+      "tables": ["customer", "invoice"],
+      "columns": ["customer.customerid", "invoice.customerid", "invoice.invoiceid"],
+      "notes": "Anti-join pattern via LEFT JOIN / IS NULL."
+    }
+  ]
+}

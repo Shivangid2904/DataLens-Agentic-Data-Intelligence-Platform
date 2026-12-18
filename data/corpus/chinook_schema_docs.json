@@ -1,0 +1,217 @@
+{
+  "database": "chinook",
+  "tables": [
+    {
+      "table_name": "artist",
+      "description": "Music artists/bands in the store catalogue. Root of the catalogue hierarchy: every album belongs to exactly one artist.",
+      "columns": [
+        { "name": "artistid", "data_type": "integer", "nullable": false, "description": "Surrogate primary key.", "is_primary_key": true },
+        { "name": "name", "data_type": "character varying(120)", "nullable": true, "description": "Artist or band name." }
+      ],
+      "primary_keys": ["artistid"],
+      "foreign_keys": [],
+      "join_paths": [
+        "artist.artistid = album.artistid — list albums per artist",
+        "artist -> album -> track -> invoiceline — revenue attribution per artist"
+      ]
+    },
+    {
+      "table_name": "album",
+      "description": "Music albums. Each album belongs to one artist and contains zero or more tracks.",
+      "columns": [
+        { "name": "albumid", "data_type": "integer", "nullable": false, "description": "Surrogate primary key.", "is_primary_key": true },
+        { "name": "title", "data_type": "character varying(160)", "nullable": false, "description": "Album title." },
+        { "name": "artistid", "data_type": "integer", "nullable": false, "description": "Owning artist (FK to artist.artistid)." }
+      ],
+      "primary_keys": ["albumid"],
+      "foreign_keys": [
+        { "column": "artistid", "referenced_table": "artist", "referenced_column": "artistid" }
+      ],
+      "join_paths": [
+        "album.artistid = artist.artistid — album titles with artist names",
+        "album.albumid = track.albumid — tracks on an album"
+      ]
+    },
+    {
+      "table_name": "track",
+      "description": "Individual tracks (songs) sold by the store. Central sales catalogue entity linking albums, genres, media types and invoice lines.",
+      "columns": [
+        { "name": "trackid", "data_type": "integer", "nullable": false, "description": "Surrogate primary key.", "is_primary_key": true },
+        { "name": "name", "data_type": "character varying(200)", "nullable": false, "description": "Track title." },
+        { "name": "albumid", "data_type": "integer", "nullable": true, "description": "Album the track appears on (FK to album.albumid); nullable for singles/compilation entries." },
+        { "name": "mediatypeid", "data_type": "integer", "nullable": false, "description": "Purchase format (FK to mediatype.mediatypeid)." },
+        { "name": "genreid", "data_type": "integer", "nullable": true, "description": "Musical genre (FK to genre.genreid)." },
+        { "name": "composer", "data_type": "character varying(220)", "nullable": true, "description": "Composer credit." },
+        { "name": "milliseconds", "data_type": "integer", "nullable": false, "description": "Track duration in milliseconds." },
+        { "name": "bytes", "data_type": "integer", "nullable": true, "description": "Digital file size in bytes." },
+        { "name": "unitprice", "data_type": "numeric(10,2)", "nullable": false, "description": "Per-unit sale price." }
+      ],
+      "primary_keys": ["trackid"],
+      "foreign_keys": [
+        { "column": "albumid", "referenced_table": "album", "referenced_column": "albumid" },
+        { "column": "mediatypeid", "referenced_table": "mediatype", "referenced_column": "mediatypeid" },
+        { "column": "genreid", "referenced_table": "genre", "referenced_column": "genreid" }
+      ],
+      "join_paths": [
+        "track.albumid = album.albumid — tracks per album",
+        "track.genreid = genre.genreid — genre analysis",
+        "track.mediatypeid = mediatype.mediatypeid — format analysis",
+        "track.trackid = invoiceline.trackid — sales volume per track"
+      ]
+    },
+    {
+      "table_name": "genre",
+      "description": "Musical genres used to classify tracks (Rock, Jazz, Metal, ...).",
+      "columns": [
+        { "name": "genreid", "data_type": "integer", "nullable": false, "description": "Surrogate primary key.", "is_primary_key": true },
+        { "name": "name", "data_type": "character varying(120)", "nullable": true, "description": "Genre label." }
+      ],
+      "primary_keys": ["genreid"],
+      "foreign_keys": [],
+      "join_paths": [
+        "genre.genreid = track.genreid — genre popularity via track counts"
+      ]
+    },
+    {
+      "table_name": "mediatype",
+      "description": "Purchase formats for tracks (MPEG audio file, Protected AAC audio file, ...).",
+      "columns": [
+        { "name": "mediatypeid", "data_type": "integer", "nullable": false, "description": "Surrogate primary key.", "is_primary_key": true },
+        { "name": "name", "data_type": "character varying(120)", "nullable": true, "description": "Format label." }
+      ],
+      "primary_keys": ["mediatypeid"],
+      "foreign_keys": [],
+      "join_paths": [
+        "mediatype.mediatypeid = track.mediatypeid — format distribution and pricing"
+      ]
+    },
+    {
+      "table_name": "playlist",
+      "description": "Curated playlists containing tracks.",
+      "columns": [
+        { "name": "playlistid", "data_type": "integer", "nullable": false, "description": "Surrogate primary key.", "is_primary_key": true },
+        { "name": "name", "data_type": "character varying(120)", "nullable": true, "description": "Playlist title." }
+      ],
+      "primary_keys": ["playlistid"],
+      "foreign_keys": [],
+      "join_paths": [
+        "playlist.playlistid = playlisttrack.playlistid — playlist membership"
+      ]
+    },
+    {
+      "table_name": "playlisttrack",
+      "description": "Association table resolving the many-to-many relationship between playlists and tracks. Composite primary key; no surrogate id.",
+      "columns": [
+        { "name": "playlistid", "data_type": "integer", "nullable": false, "description": "FK to playlist.playlistid; part of composite PK.", "is_primary_key": true },
+        { "name": "trackid", "data_type": "integer", "nullable": false, "description": "FK to track.trackid; part of composite PK.", "is_primary_key": true }
+      ],
+      "primary_keys": ["playlistid", "trackid"],
+      "foreign_keys": [
+        { "column": "playlistid", "referenced_table": "playlist", "referenced_column": "playlistid" },
+        { "column": "trackid", "referenced_table": "track", "referenced_column": "trackid" }
+      ],
+      "join_paths": [
+        "playlisttrack.playlistid = playlist.playlistid and playlisttrack.trackid = track.trackid — playlist contents with track names"
+      ]
+    },
+    {
+      "table_name": "employee",
+      "description": "Store employees. Self-referencing hierarchy: each employee may report to another employee via reportsto. Sales representatives support customers.",
+      "columns": [
+        { "name": "employeeid", "data_type": "integer", "nullable": false, "description": "Surrogate primary key.", "is_primary_key": true },
+        { "name": "lastname", "data_type": "character varying(20)", "nullable": false, "description": "Employee surname." },
+        { "name": "firstname", "data_type": "character varying(20)", "nullable": false, "description": "Employee given name." },
+        { "name": "title", "data_type": "character varying(30)", "nullable": true, "description": "Job title (e.g. Sales Support Agent)." },
+        { "name": "reportsto", "data_type": "integer", "nullable": true, "description": "Manager's employeeid (self-FK to employee.employeeid); NULL at the top of the hierarchy." },
+        { "name": "birthdate", "data_type": "timestamp", "nullable": true, "description": "Date of birth." },
+        { "name": "hiredate", "data_type": "timestamp", "nullable": true, "description": "Hire date; useful for tenure analysis." },
+        { "name": "address", "data_type": "character varying(70)", "nullable": true, "description": "Street address." },
+        { "name": "city", "data_type": "character varying(40)", "nullable": true, "description": "City." },
+        { "name": "state", "data_type": "character varying(40)", "nullable": true, "description": "State/province." },
+        { "name": "country", "data_type": "character varying(40)", "nullable": true, "description": "Country." },
+        { "name": "postalcode", "data_type": "character varying(10)", "nullable": true, "description": "Postal code." },
+        { "name": "phone", "data_type": "character varying(24)", "nullable": true, "description": "Phone number." },
+        { "name": "fax", "data_type": "character varying(24)", "nullable": true, "description": "Fax number." },
+        { "name": "email", "data_type": "character varying(60)", "nullable": true, "description": "Email address." }
+      ],
+      "primary_keys": ["employeeid"],
+      "foreign_keys": [
+        { "column": "reportsto", "referenced_table": "employee", "referenced_column": "employeeid" }
+      ],
+      "join_paths": [
+        "employee.reportsto = employee.employeeid (self-join) — reporting hierarchy / manager names",
+        "employee.employeeid = customer.supportrepid — customers per sales rep"
+      ]
+    },
+    {
+      "table_name": "customer",
+      "description": "Store customers with billing contact details. Each customer is supported by one sales employee.",
+      "columns": [
+        { "name": "customerid", "data_type": "integer", "nullable": false, "description": "Surrogate primary key.", "is_primary_key": true },
+        { "name": "firstname", "data_type": "character varying(40)", "nullable": false, "description": "Customer given name." },
+        { "name": "lastname", "data_type": "character varying(20)", "nullable": false, "description": "Customer surname." },
+        { "name": "company", "data_type": "character varying(80)", "nullable": true, "description": "Company name for B2B customers." },
+        { "name": "address", "data_type": "character varying(70)", "nullable": true, "description": "Street address." },
+        { "name": "city", "data_type": "character varying(40)", "nullable": true, "description": "City." },
+        { "name": "state", "data_type": "character varying(40)", "nullable": true, "description": "State/province." },
+        { "name": "country", "data_type": "character varying(40)", "nullable": true, "description": "Country; key dimension for geographic breakdowns." },
+        { "name": "postalcode", "data_type": "character varying(10)", "nullable": true, "description": "Postal code." },
+        { "name": "phone", "data_type": "character varying(24)", "nullable": true, "description": "Phone number." },
+        { "name": "fax", "data_type": "character varying(24)", "nullable": true, "description": "Fax number." },
+        { "name": "email", "data_type": "character varying(60)", "nullable": false, "description": "Email address." },
+        { "name": "supportrepid", "data_type": "integer", "nullable": true, "description": "Supporting sales rep (FK to employee.employeeid)." }
+      ],
+      "primary_keys": ["customerid"],
+      "foreign_keys": [
+        { "column": "supportrepid", "referenced_table": "employee", "referenced_column": "employeeid" }
+      ],
+      "join_paths": [
+        "customer.supportrepid = employee.employeeid — customers per rep",
+        "customer.customerid = invoice.customerid — customer spend analysis"
+      ]
+    },
+    {
+      "table_name": "invoice",
+      "description": "Purchase invoices (one per checkout event). Header-level billing document; line items live in invoiceline. `total` is the invoice amount.",
+      "columns": [
+        { "name": "invoiceid", "data_type": "integer", "nullable": false, "description": "Surrogate primary key.", "is_primary_key": true },
+        { "name": "customerid", "data_type": "integer", "nullable": false, "description": "Buying customer (FK to customer.customerid)." },
+        { "name": "invoicedate", "data_type": "timestamp", "nullable": false, "description": "Purchase timestamp; basis for all time-series analysis." },
+        { "name": "billingaddress", "data_type": "character varying(70)", "nullable": true, "description": "Billing street address." },
+        { "name": "billingcity", "data_type": "character varying(40)", "nullable": true, "description": "Billing city." },
+        { "name": "billingstate", "data_type": "character varying(40)", "nullable": true, "description": "Billing state/province." },
+        { "name": "billingcountry", "data_type": "character varying(40)", "nullable": true, "description": "Billing country; key dimension for revenue-by-country queries." },
+        { "name": "billingpostalcode", "data_type": "character varying(10)", "nullable": true, "description": "Billing postal code." },
+        { "name": "total", "data_type": "numeric(10,2)", "nullable": false, "description": "Invoice total amount; primary revenue measure." }
+      ],
+      "primary_keys": ["invoiceid"],
+      "foreign_keys": [
+        { "column": "customerid", "referenced_table": "customer", "referenced_column": "customerid" }
+      ],
+      "join_paths": [
+        "invoice.customerid = customer.customerid — revenue per customer",
+        "invoice.invoiceid = invoiceline.invoiceid — invoice line items"
+      ]
+    },
+    {
+      "table_name": "invoiceline",
+      "description": "Line items of an invoice: one row per purchased track with quantity and unit price. Fact table for track-level sales analysis.",
+      "columns": [
+        { "name": "invoicelineid", "data_type": "integer", "nullable": false, "description": "Surrogate primary key.", "is_primary_key": true },
+        { "name": "invoiceid", "data_type": "integer", "nullable": false, "description": "Parent invoice (FK to invoice.invoiceid)." },
+        { "name": "trackid", "data_type": "integer", "nullable": false, "description": "Purchased track (FK to track.trackid)." },
+        { "name": "unitprice", "data_type": "numeric(10,2)", "nullable": false, "description": "Price charged per unit on this line." },
+        { "name": "quantity", "data_type": "integer", "nullable": false, "description": "Units purchased (typically 1)." }
+      ],
+      "primary_keys": ["invoicelineid"],
+      "foreign_keys": [
+        { "column": "invoiceid", "referenced_table": "invoice", "referenced_column": "invoiceid" },
+        { "column": "trackid", "referenced_table": "track", "referenced_column": "trackid" }
+      ],
+      "join_paths": [
+        "invoiceline.invoiceid = invoice.invoiceid — sales facts with billing dimensions",
+        "invoiceline.trackid = track.trackid — track/artist/genre revenue attribution"
+      ]
+    }
+  ]
+}
