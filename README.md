@@ -2,7 +2,7 @@
 
 **Category:** Agentic AI | Data Analytics | Text-to-SQL | Retrieval-Augmented Generation | Business Intelligence
 
-> **Rebuild Notice:** This repository is undergoing an in-place transformation from the legacy **IntelliAsk** scientific QA codebase into **DataLens**. The documentation below describes the target DataLens architecture and phased roadmap. Only Stage 1 (audit, backup, and external archival) is complete; Stage 2 (documentation) is currently in progress, and DataLens-specific backend, database, agentic, and frontend features are **planned** for Stages 3–13.
+> **Rebuild Notice:** This repository is undergoing an in-place transformation from the legacy **IntelliAsk** scientific QA codebase into **DataLens**. The documentation below describes the target DataLens architecture and phased roadmap. **Stages 1–8 are complete** (audit/backup, documentation, restructuring, Docker infrastructure, PostgreSQL + safe SQL engine, retrieval engineering, Text-to-SQL with semantic verification, and MCP integration); **Stages 9–13 are planned** (LangGraph orchestration, analytics/visualization, FastAPI SSE, React frontend, OrbitIQ + final evaluation).
 
 ---
 
@@ -23,7 +23,7 @@ The goal is to take a user from a business question to a **verified answer, quer
 
 ## Core Capabilities
 
-### A. Natural-Language Data Querying *(Planned — Stages 5, 7, 9)*
+### A. Natural-Language Data Querying *(Partially Implemented — Stages 5, 7; Orchestration Planned — Stage 9)*
 Users will be able to ask analytical questions such as:
 - *Which product category generated the highest revenue?*
 - *What was the monthly sales trend?*
@@ -51,8 +51,8 @@ DataLens will support **three independently selectable retrieval configurations*
 | Configuration | Components | Status |
 |---|---|---|
 | **Configuration 1 — Legacy Baseline** | FAISS (`IndexFlatIP`) + `all-MiniLM-L6-v2` + BM25 (`rank-bm25`) + Reciprocal Rank Fusion (RRF) | **Implemented in legacy `src/`** (to be relocated to `backend/src/baseline/` in Stage 3; independent of PostgreSQL/`pgvector`) |
-| **Configuration 2 — Modern Vector Retrieval** | PostgreSQL 16 + `pgvector` + `BAAI/bge-small-en-v1.5` | **Planned (Stage 6)** |
-| **Configuration 3 — Modern Hybrid Retrieval** | PostgreSQL 16 + `pgvector` + `BAAI/bge-small-en-v1.5` + BM25 (`rank-bm25`) + Reciprocal Rank Fusion (RRF) | **Planned (Stage 6)** |
+| **Configuration 2 — Modern Vector Retrieval** | PostgreSQL 16 + `pgvector` + `BAAI/bge-small-en-v1.5` | **Implemented (Stage 6)** — `backend/src/rag/` |
+| **Configuration 3 — Modern Hybrid Retrieval** | PostgreSQL 16 + `pgvector` + `BAAI/bge-small-en-v1.5` + BM25 (`rank-bm25`) + Reciprocal Rank Fusion (RRF) | **Implemented (Stage 6)** — `backend/src/rag/` |
 
 **Why retain the legacy FAISS baseline?**
 
@@ -61,11 +61,26 @@ Preserving the `FAISS + all-MiniLM-L6-v2` pipeline as a **standalone, PostgreSQL
 > [!IMPORTANT]
 > **Embedding Space Compatibility Warning:** Both `all-MiniLM-L6-v2` and `BAAI/bge-small-en-v1.5` produce 384-dimensional vectors, **but their embedding spaces are incompatible**. Their embeddings and vector indices must never be mixed, compared directly across vector stores, or reused interchangeably.
 
-### D. Modular LLM Flexibility *(Planned — Stages 7, 9)*
+### D. Modular LLM Flexibility *(Partially Implemented — Stage 7; Orchestration Planned — Stage 9)*
 DataLens will initially run local inference via **Ollama** behind a modular LLM provider interface (LangChain abstraction), allowing supported API-based models to be substituted later for comparative evaluation without hardcoding a single model provider across the codebase.
 
-### E. Standardized Tool Integration via MCP *(Planned — Stage 8)*
-Using the **official MCP Python SDK**, DataLens will expose approved capabilities (schema inspection, read-only SQL execution, hybrid retrieval, and chart specification helpers) through standardized Model Context Protocol servers so agent workflows interact only with audited, constrained tools.
+### E. Standardized Tool Integration via MCP *(Implemented — Stage 8)*
+Using the **official MCP Python SDK v2** (`mcp>=2.2.0,<3.0.0`), DataLens exposes a single `datalens` MCP server (`backend/src/mcp_servers/`) over stdio and streamable-HTTP transports. Eight typed tools delegate to existing services without duplicating logic:
+
+| Tool | Backing service | Purpose |
+|---|---|---|
+| `db_health` | Stage 5 `probe_admin_connection` | Connectivity probe (no credentials) |
+| `list_tables` | Stage 5 `SchemaIntrospector` | Table catalog summary |
+| `get_table_schema` | Stage 5 introspected `TableSchema` | Columns, PKs, FKs per table |
+| `validate_sql` | Stage 5 `SQLValidator` | AST validation verdict; never executes |
+| `execute_readonly_sql` | Stage 5 `execute_query` | Safe read-only execution only |
+| `analyze_question` | Stage 7 Wave 1 analyzer | Schema-aware question understanding |
+| `generate_sql` | Stage 7 pipeline | SQL generation + bounded correction; never executes |
+| `search_knowledge` | Stage 6 `RetrieverService` | Hybrid/vector document retrieval with evidence metadata |
+
+The Stage 5 SQL security boundary is preserved end-to-end: execution flows only through the AST validator, `READ ONLY` transactions, the `datalens_reader` role, and row/timeout caps. The server degrades gracefully — tools return structured `ServiceUnavailable` errors when PostgreSQL, the Text-to-SQL pipeline, or the retriever is not configured. (Chart-specification tools remain scheduled for Stage 10.)
+
+**Stage 8 verification:** `backend/tests/test_mcp_servers.py` — 21 passed; Stage 5–7 + MCP regression suite — 342 passed, 1 skipped. Live MCP client handshake and live retrieval against `pgvector` remain unverified (all tests use injected mocks). A pre-existing collection issue in `backend/tests/test_app_hybrid_gate.py` (legacy `app` import, unrelated to Stage 8) is documented separately.
 
 ### F. Analytics & Visualization *(Planned — Stages 10, 12)*
 DataLens will generate structured analytical summaries and interactive **Recharts** visualizations from query results, including:
@@ -136,7 +151,7 @@ For component-level design details, see [`docs/ARCHITECTURE.md`](docs/ARCHITECTU
 ## Repository Structure *(Stage 3 Complete)*
 
 > [!NOTE]
-> Stage 3 restructuring is complete: reusable backend code and tests live under `backend/`, `db/init/` is initialized, and the legacy `FAISS + all-MiniLM-L6-v2` baseline is preserved under `backend/src/baseline/`. Features for Stages 4–13 (`db/`, `graph/`, `mcp_servers/`, `docker-compose.yml`, `.env.example`) are scheduled for their respective stages.
+> Stage 3 restructuring is complete: reusable backend code and tests live under `backend/`, `db/init/` is initialized, and the legacy `FAISS + all-MiniLM-L6-v2` baseline is preserved under `backend/src/baseline/`. Stages 4–8 are now implemented (`db/`, `backend/src/rag/`, `backend/src/agents/`, `backend/src/mcp_servers/`, `docker-compose.yml`, `evaluation/`); remaining features for Stages 9–13 (`graph/` workflows, chart specs, SSE endpoints, frontend, OrbitIQ) are scheduled for their respective stages.
 
 ```text
 DataLens/
@@ -181,8 +196,8 @@ DataLens will evaluate both retrieval and Text-to-SQL quality systematically:
 
 | Benchmark Suite | Status | Key Metrics |
 |---|---|---|
-| Retrieval Comparison (Config 1 vs 2 vs 3) | `[Pending Run — Stage 6]` | Recall@k, Precision@k, MRR, nDCG@k, Latency |
-| 30-Question Text-to-SQL (Chinook) | `[Pending Run — Stage 7]` | Execution Correctness, Result-Set Correctness |
+| Retrieval Comparison (Config 1 vs 2 vs 3) | `[Completed — Stage 6]` | Recall@k, Precision@k, MRR, nDCG@k, Latency |
+| 30-Question Text-to-SQL (Chinook) | `[Completed — Stage 7]` | Execution Correctness, Result-Set Correctness |
 | End-to-End Agent & OrbitIQ Evaluation | `[Pending Run — Stage 13]` | Task Success Rate, SQL Verification Recovery |
 
 ---
@@ -216,9 +231,9 @@ ollama pull llama3.2:1b
 | 3 | Repository restructuring | Completed |
 | 4 | Docker infrastructure | Completed |
 | 5 | PostgreSQL and safe SQL tools | Completed (Waves 1–5) |
-| 6 | Retrieval engineering | Planned |
-| 7 | Text-to-SQL and 30-question benchmark | Planned |
-| 8 | MCP integration | Planned |
+| 6 | Retrieval engineering | Completed |
+| 7 | Text-to-SQL and 30-question benchmark | Completed (Waves 1–7.1) |
+| 8 | MCP integration | Completed |
 | 9 | LangGraph workflow and verifier loop | Planned |
 | 10 | Analytics and visualisation | Planned |
 | 11 | FastAPI endpoints and SSE | Planned |

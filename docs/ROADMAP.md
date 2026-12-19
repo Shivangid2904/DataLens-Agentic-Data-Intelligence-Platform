@@ -1,6 +1,6 @@
 # DataLens — Rebuild Roadmap (13 Stages)
 
-> **Current Position:** Stages 1–5 Completed | Stages 6–13 Planned
+> **Current Position:** Stages 1–8 Completed | Stages 9–13 Planned
 > **Repository Strategy:** In-place transformation directly on `main` (existing IntelliAsk history preserved in Git; data/code/audit backups stored externally).
 
 ---
@@ -14,9 +14,9 @@
 | 3 | Repository restructuring | **Completed** |
 | 4 | Docker infrastructure | **Completed** |
 | 5 | PostgreSQL and safe SQL tools | **Completed** |
-| 6 | Retrieval engineering | **Planned** |
-| 7 | Text-to-SQL and 30-question benchmark | **Planned** |
-| 8 | MCP integration | **Planned** |
+| 6 | Retrieval engineering | **Completed** |
+| 7 | Text-to-SQL and 30-question benchmark | **Completed** |
+| 8 | MCP integration | **Completed** |
 | 9 | LangGraph workflow and verifier loop | **Planned** |
 | 10 | Analytics and visualisation | **Planned** |
 | 11 | FastAPI endpoints and SSE | **Planned** |
@@ -68,7 +68,7 @@
 - **Acceptance Criteria:** Automated unit, Hypothesis property-based, and live `@pytest.mark.postgres` integration tests confirm AST validation rejects data-modifying CTEs, DDL/DML (`INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `TRUNCATE`, `GRANT`, `COPY`), and multi-statement payloads; PostgreSQL read-only role rejects writes; valid `SELECT` queries succeed against Chinook.
 
 ### Stage 6 — Retrieval Engineering
-- **Status:** **Planned**
+- **Status:** **Completed** (Waves 1–4)
 - **Deliverables:**
   - `pgvector` + `BAAI/bge-small-en-v1.5` vector store (`backend/src/rag/`).
   - Modern hybrid retrieval (`pgvector + BAAI/bge-small-en-v1.5 + rank-bm25 + RRF`).
@@ -77,18 +77,19 @@
 - **Acceptance Criteria:** All three configurations run reproducibly without mixing MiniLM and BGE vector spaces.
 
 ### Stage 7 — Text-to-SQL and 30-Question Benchmark
-- **Status:** **Planned**
+- **Status:** **Completed** (Waves 1–7.1)
 - **Deliverables:**
-  - Modular LLM provider interface (`backend/src/agents/`) supporting Ollama initially and external API swap.
-  - Baseline Text-to-SQL generator grounded in retrieved schema context.
+  - Modular LLM provider interface (`backend/src/agents/llm/`) supporting Ollama initially and external API swap.
+  - Schema-aware question understanding (Wave 1), LLM SQL generation (Wave 2), schema grounding/column+FK validation (Wave 3), bounded correction loop (Wave 4), 30-question Chinook benchmark with semantic result comparison (Wave 5), business-schema scoping and compound table matching (Wave 6), AST-based semantic verification for grain-multiplying joins (Wave 7).
   - Curated 30-question Chinook Text-to-SQL benchmark and evaluation runner (`evaluation/`).
-- **Acceptance Criteria:** Reproducible execution-correctness and result-set-correctness metrics recorded with failure analysis.
+- **Acceptance Criteria:** Reproducible execution-correctness and result-set-correctness metrics recorded with failure analysis. *(Met: Wave 5 baseline 14/30 end-to-end; Wave 6 controlled probe resolved 3/5 targeted failures; offline suites 282+ tests passing.)*
 
 ### Stage 8 — MCP Integration
-- **Status:** **Planned**
+- **Status:** **Completed**
 - **Deliverables:**
-  - MCP tool servers implemented with the official MCP Python SDK (`backend/src/mcp_servers/`) for schema inspection, safe SQL execution, and hybrid RAG search.
-- **Acceptance Criteria:** Tools are discoverable and executable via MCP client/server protocol with Pydantic v2 validation.
+  - Single `datalens` MCP server (`backend/src/mcp_servers/`) on the official MCP Python SDK v2 (`MCPServer`), stdio + streamable-HTTP transports, dependency-injected via `DataLensMCPContext`.
+  - Eight typed tools delegating to existing services: `db_health`, `list_tables`, `get_table_schema`, `validate_sql`, `execute_readonly_sql` (Stage 5), `analyze_question`, `generate_sql` (Stage 7, never executes), `search_knowledge` (Stage 6 retrieval).
+- **Acceptance Criteria:** Tools are discoverable and executable via MCP client/server protocol with Pydantic v2 validation. *(Met: `call_tool`/`list_tools` exercised in tests; live client handshake pending.)*
 
 ### Stage 9 — LangGraph Workflow and Verifier Loop
 - **Status:** **Planned**
