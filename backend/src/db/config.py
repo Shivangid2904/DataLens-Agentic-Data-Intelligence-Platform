@@ -21,6 +21,8 @@ Environment variables (set in .env or docker-compose.yml):
   SQL_MAX_RESULT_ROWS   — absolute row cap            (default: 1000)
   SQL_STRICT_MODE       — reject system-schema refs   (default: false)
   SCHEMA_CACHE_TTL_SECONDS — schema cache lifetime    (default: 300)
+  SQL_EXCLUDED_TABLES   — comma-separated table patterns excluded from the
+                          Text-to-SQL business schema (default: rag_*)
 """
 
 from __future__ import annotations
@@ -75,6 +77,7 @@ class PostgresConfig:
     max_result_rows: int
     strict_mode: bool
     schema_cache_ttl: int
+    sql_excluded_tables: tuple = ()
 
     # Derived: True when at least the admin DSN is available
     enabled: bool = field(init=False)
@@ -141,4 +144,9 @@ class PostgresConfig:
             max_result_rows=int(os.getenv("SQL_MAX_RESULT_ROWS", "1000")),
             strict_mode=os.getenv("SQL_STRICT_MODE", "false").lower() == "true",
             schema_cache_ttl=int(os.getenv("SCHEMA_CACHE_TTL_SECONDS", "300")),
+            sql_excluded_tables=tuple(
+                p.strip()
+                for p in os.getenv("SQL_EXCLUDED_TABLES", "rag_*").split(",")
+                if p.strip()
+            ),
         )

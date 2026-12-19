@@ -1,0 +1,1679 @@
+{
+  "version": "1.0",
+  "dataset_version": "stage7-wave5",
+  "description": "Text-to-SQL benchmark for DataLens Stage 7. 30 natural-language questions over the Chinook PostgreSQL schema. reference_sql is benchmark ground truth authored independently of model output; expected_result is materialized by executing reference_sql through the Stage 5 safe executor (--emit-expected).",
+  "categories": {
+    "simple_select": "Simple filtering and selection",
+    "aggregation_groupby": "Aggregation and GROUP BY",
+    "joins": "JOIN queries",
+    "multi_table_analysis": "Multi-table analytical queries",
+    "sorting_ranking_limit": "Sorting, ranking and LIMIT",
+    "date_conditional": "Date-based and conditional analysis",
+    "complex_analytical": "Complex analytical questions"
+  },
+  "cases": [
+    {
+      "id": "tf-simple-01",
+      "question": "What is the name of the artist with artistid 1?",
+      "category": "simple_select",
+      "difficulty": "easy",
+      "expected_status": "supported",
+      "expected_tables": [
+        "artist"
+      ],
+      "expected_columns": [
+        "artist.name",
+        "artist.artistid"
+      ],
+      "expected_operation": "select",
+      "order_sensitive": false,
+      "reference_sql": "SELECT name FROM artist WHERE artistid = 1",
+      "expected_result": {
+        "columns": [
+          "name"
+        ],
+        "rows": [
+          [
+            "AC/DC"
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false
+      }
+    },
+    {
+      "id": "tf-simple-02",
+      "question": "List the titles of the first 5 albums.",
+      "category": "simple_select",
+      "difficulty": "easy",
+      "expected_status": "supported",
+      "expected_tables": [
+        "album"
+      ],
+      "expected_columns": [
+        "album.title"
+      ],
+      "expected_operation": "select_limit",
+      "order_sensitive": true,
+      "reference_sql": "SELECT title FROM album ORDER BY albumid LIMIT 5",
+      "expected_result": {
+        "columns": [
+          "title"
+        ],
+        "rows": [
+          [
+            "For Those About To Rock We Salute You"
+          ],
+          [
+            "Balls to the Wall"
+          ],
+          [
+            "Restless and Wild"
+          ],
+          [
+            "Let There Be Rock"
+          ],
+          [
+            "Big Ones"
+          ]
+        ],
+        "row_count": 5,
+        "truncated": false
+      }
+    },
+    {
+      "id": "tf-simple-03",
+      "question": "What are the names of all music genres?",
+      "category": "simple_select",
+      "difficulty": "easy",
+      "expected_status": "supported",
+      "expected_tables": [
+        "genre"
+      ],
+      "expected_columns": [
+        "genre.name"
+      ],
+      "expected_operation": "select",
+      "order_sensitive": false,
+      "reference_sql": "SELECT name FROM genre ORDER BY name",
+      "expected_result": {
+        "columns": [
+          "name"
+        ],
+        "rows": [
+          [
+            "Alternative"
+          ],
+          [
+            "Alternative & Punk"
+          ],
+          [
+            "Blues"
+          ],
+          [
+            "Bossa Nova"
+          ],
+          [
+            "Classical"
+          ],
+          [
+            "Comedy"
+          ],
+          [
+            "Drama"
+          ],
+          [
+            "Easy Listening"
+          ],
+          [
+            "Electronica/Dance"
+          ],
+          [
+            "Heavy Metal"
+          ],
+          [
+            "Hip Hop/Rap"
+          ],
+          [
+            "Jazz"
+          ],
+          [
+            "Latin"
+          ],
+          [
+            "Metal"
+          ],
+          [
+            "Opera"
+          ],
+          [
+            "Pop"
+          ],
+          [
+            "R&B/Soul"
+          ],
+          [
+            "Reggae"
+          ],
+          [
+            "Rock"
+          ],
+          [
+            "Rock And Roll"
+          ],
+          [
+            "Science Fiction"
+          ],
+          [
+            "Sci Fi & Fantasy"
+          ],
+          [
+            "Soundtrack"
+          ],
+          [
+            "TV Shows"
+          ],
+          [
+            "World"
+          ]
+        ],
+        "row_count": 25,
+        "truncated": false
+      }
+    },
+    {
+      "id": "tf-simple-04",
+      "question": "Show the first name, last name, and email of the first 5 customers.",
+      "category": "simple_select",
+      "difficulty": "easy",
+      "expected_status": "supported",
+      "expected_tables": [
+        "customer"
+      ],
+      "expected_columns": [
+        "customer.firstname",
+        "customer.lastname",
+        "customer.email"
+      ],
+      "expected_operation": "select_limit",
+      "order_sensitive": true,
+      "reference_sql": "SELECT firstname, lastname, email FROM customer ORDER BY customerid LIMIT 5",
+      "expected_result": {
+        "columns": [
+          "firstname",
+          "lastname",
+          "email"
+        ],
+        "rows": [
+          [
+            "Luís",
+            "Gonçalves",
+            "luisg@embraer.com.br"
+          ],
+          [
+            "Leonie",
+            "Köhler",
+            "leonekohler@surfeu.de"
+          ],
+          [
+            "François",
+            "Tremblay",
+            "ftremblay@gmail.com"
+          ],
+          [
+            "Bjørn",
+            "Hansen",
+            "bjorn.hansen@yahoo.no"
+          ],
+          [
+            "František",
+            "Wichterlová",
+            "frantisekw@jetbrains.com"
+          ]
+        ],
+        "row_count": 5,
+        "truncated": false
+      }
+    },
+    {
+      "id": "tf-simple-05",
+      "question": "What media types are available in the database?",
+      "category": "simple_select",
+      "difficulty": "easy",
+      "expected_status": "supported",
+      "expected_tables": [
+        "mediatype"
+      ],
+      "expected_columns": [
+        "mediatype.name"
+      ],
+      "expected_operation": "select",
+      "order_sensitive": false,
+      "reference_sql": "SELECT name FROM mediatype ORDER BY name",
+      "expected_result": {
+        "columns": [
+          "name"
+        ],
+        "rows": [
+          [
+            "AAC audio file"
+          ],
+          [
+            "MPEG audio file"
+          ],
+          [
+            "Protected AAC audio file"
+          ],
+          [
+            "Protected MPEG-4 video file"
+          ],
+          [
+            "Purchased AAC audio file"
+          ]
+        ],
+        "row_count": 5,
+        "truncated": false
+      }
+    },
+    {
+      "id": "tf-agg-01",
+      "question": "How many tracks are in the database?",
+      "category": "aggregation_groupby",
+      "difficulty": "easy",
+      "expected_status": "supported",
+      "expected_tables": [
+        "track"
+      ],
+      "expected_columns": [
+        "track.trackid"
+      ],
+      "expected_operation": "count",
+      "order_sensitive": false,
+      "reference_sql": "SELECT COUNT(*) AS track_count FROM track",
+      "expected_result": {
+        "columns": [
+          "track_count"
+        ],
+        "rows": [
+          [
+            3503
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false
+      }
+    },
+    {
+      "id": "tf-agg-02",
+      "question": "How many albums does each artist have? Show the artist name and album count, highest count first, limited to 10 artists.",
+      "category": "aggregation_groupby",
+      "difficulty": "medium",
+      "expected_status": "supported",
+      "expected_tables": [
+        "artist",
+        "album"
+      ],
+      "expected_columns": [
+        "artist.name",
+        "album.albumid"
+      ],
+      "expected_operation": "group_by_count_order_limit",
+      "order_sensitive": true,
+      "reference_sql": "SELECT a.name AS artist_name, COUNT(al.albumid) AS album_count FROM artist AS a JOIN album AS al ON al.artistid = a.artistid GROUP BY a.name ORDER BY album_count DESC LIMIT 10",
+      "expected_result": {
+        "columns": [
+          "artist_name",
+          "album_count"
+        ],
+        "rows": [
+          [
+            "Iron Maiden",
+            21
+          ],
+          [
+            "Led Zeppelin",
+            14
+          ],
+          [
+            "Deep Purple",
+            11
+          ],
+          [
+            "Metallica",
+            10
+          ],
+          [
+            "U2",
+            10
+          ],
+          [
+            "Ozzy Osbourne",
+            6
+          ],
+          [
+            "Pearl Jam",
+            5
+          ],
+          [
+            "Various Artists",
+            4
+          ],
+          [
+            "Van Halen",
+            4
+          ],
+          [
+            "Faith No More",
+            4
+          ]
+        ],
+        "row_count": 10,
+        "truncated": false
+      }
+    },
+    {
+      "id": "tf-agg-03",
+      "question": "What is the total amount of all invoices combined?",
+      "category": "aggregation_groupby",
+      "difficulty": "easy",
+      "expected_status": "supported",
+      "expected_tables": [
+        "invoice"
+      ],
+      "expected_columns": [
+        "invoice.total"
+      ],
+      "expected_operation": "sum",
+      "order_sensitive": false,
+      "reference_sql": "SELECT SUM(total) AS total_revenue FROM invoice",
+      "expected_result": {
+        "columns": [
+          "total_revenue"
+        ],
+        "rows": [
+          [
+            2328.6
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false
+      }
+    },
+    {
+      "id": "tf-agg-04",
+      "question": "How many customers are there in each country? Show the 5 countries with the most customers.",
+      "category": "aggregation_groupby",
+      "difficulty": "medium",
+      "expected_status": "supported",
+      "expected_tables": [
+        "customer"
+      ],
+      "expected_columns": [
+        "customer.country",
+        "customer.customerid"
+      ],
+      "expected_operation": "group_by_count_order_limit",
+      "order_sensitive": true,
+      "reference_sql": "SELECT country, COUNT(*) AS customer_count FROM customer GROUP BY country ORDER BY customer_count DESC LIMIT 5",
+      "expected_result": {
+        "columns": [
+          "country",
+          "customer_count"
+        ],
+        "rows": [
+          [
+            "USA",
+            13
+          ],
+          [
+            "Canada",
+            8
+          ],
+          [
+            "France",
+            5
+          ],
+          [
+            "Brazil",
+            5
+          ],
+          [
+            "Germany",
+            4
+          ]
+        ],
+        "row_count": 5,
+        "truncated": false
+      }
+    },
+    {
+      "id": "tf-agg-05",
+      "question": "What is the average unit price of a track?",
+      "category": "aggregation_groupby",
+      "difficulty": "easy",
+      "expected_status": "supported",
+      "expected_tables": [
+        "track"
+      ],
+      "expected_columns": [
+        "track.unitprice"
+      ],
+      "expected_operation": "avg",
+      "order_sensitive": false,
+      "reference_sql": "SELECT AVG(unitprice) AS average_unit_price FROM track",
+      "expected_result": {
+        "columns": [
+          "average_unit_price"
+        ],
+        "rows": [
+          [
+            1.0508050242649158
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false
+      }
+    },
+    {
+      "id": "tf-join-01",
+      "question": "List the titles of the first 10 albums together with the name of the artist who created each album.",
+      "category": "joins",
+      "difficulty": "easy",
+      "expected_status": "supported",
+      "expected_tables": [
+        "album",
+        "artist"
+      ],
+      "expected_columns": [
+        "album.title",
+        "artist.name",
+        "album.albumid",
+        "artist.artistid"
+      ],
+      "expected_operation": "join_select_limit",
+      "order_sensitive": true,
+      "reference_sql": "SELECT al.title AS album_title, ar.name AS artist_name FROM album AS al JOIN artist AS ar ON ar.artistid = al.artistid ORDER BY al.albumid LIMIT 10",
+      "expected_result": {
+        "columns": [
+          "album_title",
+          "artist_name"
+        ],
+        "rows": [
+          [
+            "For Those About To Rock We Salute You",
+            "AC/DC"
+          ],
+          [
+            "Balls to the Wall",
+            "Accept"
+          ],
+          [
+            "Restless and Wild",
+            "Accept"
+          ],
+          [
+            "Let There Be Rock",
+            "AC/DC"
+          ],
+          [
+            "Big Ones",
+            "Aerosmith"
+          ],
+          [
+            "Jagged Little Pill",
+            "Alanis Morissette"
+          ],
+          [
+            "Facelift",
+            "Alice In Chains"
+          ],
+          [
+            "Warner 25 Anos",
+            "Antônio Carlos Jobim"
+          ],
+          [
+            "Plays Metallica By Four Cellos",
+            "Apocalyptica"
+          ],
+          [
+            "Audioslave",
+            "Audioslave"
+          ]
+        ],
+        "row_count": 10,
+        "truncated": false
+      }
+    },
+    {
+      "id": "tf-join-02",
+      "question": "Which genres have the most tracks? Show the genre name and track count for the top 5 genres.",
+      "category": "joins",
+      "difficulty": "medium",
+      "expected_status": "supported",
+      "expected_tables": [
+        "track",
+        "genre"
+      ],
+      "expected_columns": [
+        "genre.name",
+        "track.trackid",
+        "track.genreid"
+      ],
+      "expected_operation": "join_group_by_order_limit",
+      "order_sensitive": true,
+      "reference_sql": "SELECT g.name AS genre_name, COUNT(t.trackid) AS track_count FROM track AS t JOIN genre AS g ON g.genreid = t.genreid GROUP BY g.name ORDER BY track_count DESC LIMIT 5",
+      "expected_result": {
+        "columns": [
+          "genre_name",
+          "track_count"
+        ],
+        "rows": [
+          [
+            "Rock",
+            1297
+          ],
+          [
+            "Latin",
+            579
+          ],
+          [
+            "Metal",
+            374
+          ],
+          [
+            "Alternative & Punk",
+            332
+          ],
+          [
+            "Jazz",
+            130
+          ]
+        ],
+        "row_count": 5,
+        "truncated": false
+      }
+    },
+    {
+      "id": "tf-join-03",
+      "question": "List the first name, last name, and email of the first 10 customers along with the name of the employee who supports them.",
+      "category": "joins",
+      "difficulty": "medium",
+      "expected_status": "supported",
+      "expected_tables": [
+        "customer",
+        "employee"
+      ],
+      "expected_columns": [
+        "customer.firstname",
+        "customer.lastname",
+        "customer.email",
+        "employee.firstname",
+        "employee.lastname"
+      ],
+      "expected_operation": "join_select_limit",
+      "order_sensitive": true,
+      "reference_sql": "SELECT c.firstname AS customer_first, c.lastname AS customer_last, c.email, e.firstname AS support_first, e.lastname AS support_last FROM customer AS c JOIN employee AS e ON e.employeeid = c.supportrepid ORDER BY c.customerid LIMIT 10",
+      "expected_result": {
+        "columns": [
+          "customer_first",
+          "customer_last",
+          "email",
+          "support_first",
+          "support_last"
+        ],
+        "rows": [
+          [
+            "Luís",
+            "Gonçalves",
+            "luisg@embraer.com.br",
+            "Jane",
+            "Peacock"
+          ],
+          [
+            "Leonie",
+            "Köhler",
+            "leonekohler@surfeu.de",
+            "Steve",
+            "Johnson"
+          ],
+          [
+            "François",
+            "Tremblay",
+            "ftremblay@gmail.com",
+            "Jane",
+            "Peacock"
+          ],
+          [
+            "Bjørn",
+            "Hansen",
+            "bjorn.hansen@yahoo.no",
+            "Margaret",
+            "Park"
+          ],
+          [
+            "František",
+            "Wichterlová",
+            "frantisekw@jetbrains.com",
+            "Margaret",
+            "Park"
+          ],
+          [
+            "Helena",
+            "Holý",
+            "hholy@gmail.com",
+            "Steve",
+            "Johnson"
+          ],
+          [
+            "Astrid",
+            "Gruber",
+            "astrid.gruber@apple.at",
+            "Steve",
+            "Johnson"
+          ],
+          [
+            "Daan",
+            "Peeters",
+            "daan_peeters@apple.be",
+            "Margaret",
+            "Park"
+          ],
+          [
+            "Kara",
+            "Nielsen",
+            "kara.nielsen@jubii.dk",
+            "Margaret",
+            "Park"
+          ],
+          [
+            "Eduardo",
+            "Martins",
+            "eduardo@woodstock.com.br",
+            "Margaret",
+            "Park"
+          ]
+        ],
+        "row_count": 10,
+        "truncated": false
+      }
+    },
+    {
+      "id": "tf-join-04",
+      "question": "Show the invoice ID, customer name, and invoice date for the 10 most recent invoices.",
+      "category": "joins",
+      "difficulty": "medium",
+      "expected_status": "supported",
+      "expected_tables": [
+        "invoice",
+        "customer"
+      ],
+      "expected_columns": [
+        "invoice.invoiceid",
+        "invoice.invoicedate",
+        "customer.firstname",
+        "customer.lastname"
+      ],
+      "expected_operation": "join_order_limit",
+      "order_sensitive": true,
+      "reference_sql": "SELECT i.invoiceid, c.firstname || ' ' || c.lastname AS customer_name, i.invoicedate FROM invoice AS i JOIN customer AS c ON c.customerid = i.customerid ORDER BY i.invoicedate DESC LIMIT 10",
+      "expected_result": {
+        "columns": [
+          "invoiceid",
+          "customer_name",
+          "invoicedate"
+        ],
+        "rows": [
+          [
+            412,
+            "Manoj Pareek",
+            "2013-12-22T00:00:00"
+          ],
+          [
+            411,
+            "Terhi Hämäläinen",
+            "2013-12-14T00:00:00"
+          ],
+          [
+            410,
+            "Madalena Sampaio",
+            "2013-12-09T00:00:00"
+          ],
+          [
+            409,
+            "Robert Brown",
+            "2013-12-06T00:00:00"
+          ],
+          [
+            408,
+            "Victor Stevens",
+            "2013-12-05T00:00:00"
+          ],
+          [
+            406,
+            "Kathy Chase",
+            "2013-12-04T00:00:00"
+          ],
+          [
+            407,
+            "John Gordon",
+            "2013-12-04T00:00:00"
+          ],
+          [
+            405,
+            "Dan Miller",
+            "2013-11-21T00:00:00"
+          ],
+          [
+            404,
+            "Helena Holý",
+            "2013-11-13T00:00:00"
+          ],
+          [
+            403,
+            "Diego Gutiérrez",
+            "2013-11-08T00:00:00"
+          ]
+        ],
+        "row_count": 10,
+        "truncated": false
+      }
+    },
+    {
+      "id": "tf-join-05",
+      "question": "Which media types are used by the most tracks? Show the media type name and track count for the top 5.",
+      "category": "joins",
+      "difficulty": "medium",
+      "expected_status": "supported",
+      "expected_tables": [
+        "track",
+        "mediatype"
+      ],
+      "expected_columns": [
+        "mediatype.name",
+        "track.trackid",
+        "track.mediatypeid"
+      ],
+      "expected_operation": "join_group_by_order_limit",
+      "order_sensitive": true,
+      "reference_sql": "SELECT m.name AS media_type, COUNT(t.trackid) AS track_count FROM track AS t JOIN mediatype AS m ON m.mediatypeid = t.mediatypeid GROUP BY m.name ORDER BY track_count DESC LIMIT 5",
+      "expected_result": {
+        "columns": [
+          "media_type",
+          "track_count"
+        ],
+        "rows": [
+          [
+            "MPEG audio file",
+            3034
+          ],
+          [
+            "Protected AAC audio file",
+            237
+          ],
+          [
+            "Protected MPEG-4 video file",
+            214
+          ],
+          [
+            "AAC audio file",
+            11
+          ],
+          [
+            "Purchased AAC audio file",
+            7
+          ]
+        ],
+        "row_count": 5,
+        "truncated": false
+      }
+    },
+    {
+      "id": "tf-multi-01",
+      "question": "What is the total sales revenue (quantity times unit price) for each genre? Show the genre name and total revenue.",
+      "category": "multi_table_analysis",
+      "difficulty": "hard",
+      "expected_status": "supported",
+      "expected_tables": [
+        "invoiceline",
+        "track",
+        "genre"
+      ],
+      "expected_columns": [
+        "invoiceline.quantity",
+        "invoiceline.unitprice",
+        "track.trackid",
+        "track.genreid",
+        "genre.name"
+      ],
+      "expected_operation": "multi_join_aggregate",
+      "order_sensitive": false,
+      "reference_sql": "SELECT g.name AS genre_name, SUM(il.quantity * il.unitprice) AS total_revenue FROM invoiceline AS il JOIN track AS t ON t.trackid = il.trackid JOIN genre AS g ON g.genreid = t.genreid GROUP BY g.name ORDER BY total_revenue DESC",
+      "expected_result": {
+        "columns": [
+          "genre_name",
+          "total_revenue"
+        ],
+        "rows": [
+          [
+            "Rock",
+            826.65
+          ],
+          [
+            "Latin",
+            382.14
+          ],
+          [
+            "Metal",
+            261.36
+          ],
+          [
+            "Alternative & Punk",
+            241.56
+          ],
+          [
+            "TV Shows",
+            93.53
+          ],
+          [
+            "Jazz",
+            79.2
+          ],
+          [
+            "Blues",
+            60.39
+          ],
+          [
+            "Drama",
+            57.71
+          ],
+          [
+            "Classical",
+            40.59
+          ],
+          [
+            "R&B/Soul",
+            40.59
+          ],
+          [
+            "Sci Fi & Fantasy",
+            39.8
+          ],
+          [
+            "Reggae",
+            29.7
+          ],
+          [
+            "Pop",
+            27.72
+          ],
+          [
+            "Soundtrack",
+            19.8
+          ],
+          [
+            "Comedy",
+            17.91
+          ],
+          [
+            "Hip Hop/Rap",
+            16.83
+          ],
+          [
+            "Bossa Nova",
+            14.85
+          ],
+          [
+            "Alternative",
+            13.86
+          ],
+          [
+            "World",
+            12.87
+          ],
+          [
+            "Science Fiction",
+            11.94
+          ],
+          [
+            "Heavy Metal",
+            11.88
+          ],
+          [
+            "Electronica/Dance",
+            11.88
+          ],
+          [
+            "Easy Listening",
+            9.9
+          ],
+          [
+            "Rock And Roll",
+            5.94
+          ]
+        ],
+        "row_count": 24,
+        "truncated": false
+      }
+    },
+    {
+      "id": "tf-multi-02",
+      "question": "Which artists generate the most revenue from track sales? Show the artist name and total revenue for the top 10 artists.",
+      "category": "multi_table_analysis",
+      "difficulty": "hard",
+      "expected_status": "supported",
+      "expected_tables": [
+        "invoiceline",
+        "track",
+        "album",
+        "artist"
+      ],
+      "expected_columns": [
+        "invoiceline.quantity",
+        "invoiceline.unitprice",
+        "track.trackid",
+        "track.albumid",
+        "album.artistid",
+        "artist.name"
+      ],
+      "expected_operation": "multi_join_aggregate_order_limit",
+      "order_sensitive": true,
+      "reference_sql": "SELECT ar.name AS artist_name, SUM(il.quantity * il.unitprice) AS total_revenue FROM invoiceline AS il JOIN track AS t ON t.trackid = il.trackid JOIN album AS al ON al.albumid = t.albumid JOIN artist AS ar ON ar.artistid = al.artistid GROUP BY ar.name ORDER BY total_revenue DESC LIMIT 10",
+      "expected_result": {
+        "columns": [
+          "artist_name",
+          "total_revenue"
+        ],
+        "rows": [
+          [
+            "Iron Maiden",
+            138.6
+          ],
+          [
+            "U2",
+            105.93
+          ],
+          [
+            "Metallica",
+            90.09
+          ],
+          [
+            "Led Zeppelin",
+            86.13
+          ],
+          [
+            "Lost",
+            81.59
+          ],
+          [
+            "The Office",
+            49.75
+          ],
+          [
+            "Os Paralamas Do Sucesso",
+            44.55
+          ],
+          [
+            "Deep Purple",
+            43.56
+          ],
+          [
+            "Faith No More",
+            41.58
+          ],
+          [
+            "Eric Clapton",
+            39.6
+          ]
+        ],
+        "row_count": 10,
+        "truncated": false
+      }
+    },
+    {
+      "id": "tf-multi-03",
+      "question": "How many playlists contain each track? Show the track name and playlist count for the 10 tracks that appear in the most playlists.",
+      "category": "multi_table_analysis",
+      "difficulty": "hard",
+      "expected_status": "supported",
+      "expected_tables": [
+        "playlisttrack",
+        "track"
+      ],
+      "expected_columns": [
+        "playlisttrack.trackid",
+        "playlisttrack.playlistid",
+        "track.name",
+        "track.trackid"
+      ],
+      "expected_operation": "group_by_count_order_limit",
+      "order_sensitive": true,
+      "reference_sql": "SELECT t.name AS track_name, COUNT(pt.playlistid) AS playlist_count FROM playlisttrack AS pt JOIN track AS t ON t.trackid = pt.trackid GROUP BY t.name ORDER BY playlist_count DESC LIMIT 10",
+      "expected_result": {
+        "columns": [
+          "track_name",
+          "playlist_count"
+        ],
+        "rows": [
+          [
+            "2 Minutes To Midnight",
+            13
+          ],
+          [
+            "The Number Of The Beast",
+            12
+          ],
+          [
+            "Hallowed Be Thy Name",
+            12
+          ],
+          [
+            "Wrathchild",
+            12
+          ],
+          [
+            "Iron Maiden",
+            12
+          ],
+          [
+            "The Trooper",
+            12
+          ],
+          [
+            "Fear Of The Dark",
+            11
+          ],
+          [
+            "Running Free",
+            10
+          ],
+          [
+            "The Evil That Men Do",
+            10
+          ],
+          [
+            "Sanctuary",
+            10
+          ]
+        ],
+        "row_count": 10,
+        "truncated": false
+      }
+    },
+    {
+      "id": "tf-multi-04",
+      "question": "What is the average invoice total for each customer? Show the customer name and average invoice total for the top 10 customers.",
+      "category": "multi_table_analysis",
+      "difficulty": "hard",
+      "expected_status": "supported",
+      "expected_tables": [
+        "invoice",
+        "customer"
+      ],
+      "expected_columns": [
+        "invoice.total",
+        "invoice.customerid",
+        "customer.firstname",
+        "customer.lastname"
+      ],
+      "expected_operation": "join_group_by_avg_order_limit",
+      "order_sensitive": true,
+      "reference_sql": "SELECT c.firstname || ' ' || c.lastname AS customer_name, AVG(i.total) AS average_invoice_total FROM invoice AS i JOIN customer AS c ON c.customerid = i.customerid GROUP BY c.firstname, c.lastname ORDER BY average_invoice_total DESC LIMIT 10",
+      "expected_result": {
+        "columns": [
+          "customer_name",
+          "average_invoice_total"
+        ],
+        "rows": [
+          [
+            "Helena Holý",
+            7.088571428571429
+          ],
+          [
+            "Richard Cunningham",
+            6.8028571428571425
+          ],
+          [
+            "Luis Rojas",
+            6.66
+          ],
+          [
+            "Hugh O'Reilly",
+            6.517142857142857
+          ],
+          [
+            "Ladislav Kovács",
+            6.517142857142857
+          ],
+          [
+            "Fynn Zimmermann",
+            6.231428571428571
+          ],
+          [
+            "Julia Barnett",
+            6.231428571428571
+          ],
+          [
+            "Frank Ralston",
+            6.231428571428571
+          ],
+          [
+            "Puja Srivastava",
+            6.1066666666666665
+          ],
+          [
+            "Astrid Gruber",
+            6.088571428571429
+          ]
+        ],
+        "row_count": 10,
+        "truncated": false
+      }
+    },
+    {
+      "id": "tf-multi-05",
+      "question": "Which employees generated the most invoice revenue? Show the employee name and total invoice amount for the top 5 employees.",
+      "category": "multi_table_analysis",
+      "difficulty": "hard",
+      "expected_status": "supported",
+      "expected_tables": [
+        "employee",
+        "customer",
+        "invoice"
+      ],
+      "expected_columns": [
+        "employee.firstname",
+        "employee.lastname",
+        "employee.employeeid",
+        "customer.supportrepid",
+        "invoice.total",
+        "invoice.customerid"
+      ],
+      "expected_operation": "multi_join_aggregate_order_limit",
+      "order_sensitive": true,
+      "reference_sql": "SELECT e.firstname || ' ' || e.lastname AS employee_name, SUM(i.total) AS total_revenue FROM employee AS e JOIN customer AS c ON c.supportrepid = e.employeeid JOIN invoice AS i ON i.customerid = c.customerid GROUP BY e.firstname, e.lastname ORDER BY total_revenue DESC LIMIT 5",
+      "expected_result": {
+        "columns": [
+          "employee_name",
+          "total_revenue"
+        ],
+        "rows": [
+          [
+            "Jane Peacock",
+            833.04
+          ],
+          [
+            "Margaret Park",
+            775.4
+          ],
+          [
+            "Steve Johnson",
+            720.16
+          ]
+        ],
+        "row_count": 3,
+        "truncated": false
+      }
+    },
+    {
+      "id": "tf-sort-01",
+      "question": "What are the 5 longest tracks by duration in milliseconds?",
+      "category": "sorting_ranking_limit",
+      "difficulty": "easy",
+      "expected_status": "supported",
+      "expected_tables": [
+        "track"
+      ],
+      "expected_columns": [
+        "track.milliseconds",
+        "track.name",
+        "track.trackid"
+      ],
+      "expected_operation": "order_limit",
+      "order_sensitive": true,
+      "reference_sql": "SELECT name, milliseconds FROM track ORDER BY milliseconds DESC LIMIT 5",
+      "expected_result": {
+        "columns": [
+          "name",
+          "milliseconds"
+        ],
+        "rows": [
+          [
+            "Occupation / Precipice",
+            5286953
+          ],
+          [
+            "Through a Looking Glass",
+            5088838
+          ],
+          [
+            "Greetings from Earth, Pt. 1",
+            2960293
+          ],
+          [
+            "The Man With Nine Lives",
+            2956998
+          ],
+          [
+            "Battlestar Galactica, Pt. 2",
+            2956081
+          ]
+        ],
+        "row_count": 5,
+        "truncated": false
+      }
+    },
+    {
+      "id": "tf-sort-02",
+      "question": "What are the 5 shortest tracks by duration in milliseconds?",
+      "category": "sorting_ranking_limit",
+      "difficulty": "easy",
+      "expected_status": "supported",
+      "expected_tables": [
+        "track"
+      ],
+      "expected_columns": [
+        "track.milliseconds",
+        "track.name",
+        "track.trackid"
+      ],
+      "expected_operation": "order_limit",
+      "order_sensitive": true,
+      "reference_sql": "SELECT name, milliseconds FROM track ORDER BY milliseconds ASC LIMIT 5",
+      "expected_result": {
+        "columns": [
+          "name",
+          "milliseconds"
+        ],
+        "rows": [
+          [
+            "É Uma Partida De Futebol",
+            1071
+          ],
+          [
+            "Now Sports",
+            4884
+          ],
+          [
+            "A Statistic",
+            6373
+          ],
+          [
+            "Oprah",
+            6635
+          ],
+          [
+            "Commercial 1",
+            7941
+          ]
+        ],
+        "row_count": 5,
+        "truncated": false
+      }
+    },
+    {
+      "id": "tf-sort-03",
+      "question": "Which 5 albums contain the most tracks? Show the album title and track count.",
+      "category": "sorting_ranking_limit",
+      "difficulty": "medium",
+      "expected_status": "supported",
+      "expected_tables": [
+        "album",
+        "track"
+      ],
+      "expected_columns": [
+        "album.title",
+        "track.trackid",
+        "track.albumid",
+        "album.albumid"
+      ],
+      "expected_operation": "join_group_by_order_limit",
+      "order_sensitive": true,
+      "reference_sql": "SELECT al.title AS album_title, COUNT(t.trackid) AS track_count FROM album AS al JOIN track AS t ON t.albumid = al.albumid GROUP BY al.title ORDER BY track_count DESC LIMIT 5",
+      "expected_result": {
+        "columns": [
+          "album_title",
+          "track_count"
+        ],
+        "rows": [
+          [
+            "Greatest Hits",
+            57
+          ],
+          [
+            "Minha Historia",
+            34
+          ],
+          [
+            "Unplugged",
+            30
+          ],
+          [
+            "Lost, Season 3",
+            26
+          ],
+          [
+            "The Office, Season 3",
+            25
+          ]
+        ],
+        "row_count": 5,
+        "truncated": false
+      }
+    },
+    {
+      "id": "tf-sort-04",
+      "question": "What are the 10 highest-priced tracks by unit price?",
+      "category": "sorting_ranking_limit",
+      "difficulty": "easy",
+      "expected_status": "supported",
+      "expected_tables": [
+        "track"
+      ],
+      "expected_columns": [
+        "track.unitprice",
+        "track.name",
+        "track.trackid"
+      ],
+      "expected_operation": "order_limit",
+      "order_sensitive": true,
+      "reference_sql": "SELECT name, unitprice FROM track ORDER BY unitprice DESC LIMIT 10",
+      "expected_result": {
+        "columns": [
+          "name",
+          "unitprice"
+        ],
+        "rows": [
+          [
+            "Torn",
+            1.99
+          ],
+          [
+            "Unfinished Business",
+            1.99
+          ],
+          [
+            "Exodus, Pt. 1",
+            1.99
+          ],
+          [
+            "Collaborators",
+            1.99
+          ],
+          [
+            "A Measure of Salvation",
+            1.99
+          ],
+          [
+            "Hero",
+            1.99
+          ],
+          [
+            "Battlestar Galactica: The Story So Far",
+            1.99
+          ],
+          [
+            "Occupation / Precipice",
+            1.99
+          ],
+          [
+            "Exodus, Pt. 2",
+            1.99
+          ],
+          [
+            "The Passage",
+            1.99
+          ]
+        ],
+        "row_count": 10,
+        "truncated": false
+      }
+    },
+    {
+      "id": "tf-date-01",
+      "question": "How many invoices were issued during the year 2011?",
+      "category": "date_conditional",
+      "difficulty": "medium",
+      "expected_status": "supported",
+      "expected_tables": [
+        "invoice"
+      ],
+      "expected_columns": [
+        "invoice.invoicedate",
+        "invoice.invoiceid"
+      ],
+      "expected_operation": "count_filter",
+      "order_sensitive": false,
+      "reference_sql": "SELECT COUNT(*) AS invoice_count FROM invoice WHERE EXTRACT(YEAR FROM invoicedate) = 2011",
+      "expected_result": {
+        "columns": [
+          "invoice_count"
+        ],
+        "rows": [
+          [
+            83
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false
+      }
+    },
+    {
+      "id": "tf-date-02",
+      "question": "What is the total invoice revenue by billing country? Show the country and total for the top 5 countries.",
+      "category": "date_conditional",
+      "difficulty": "medium",
+      "expected_status": "supported",
+      "expected_tables": [
+        "invoice"
+      ],
+      "expected_columns": [
+        "invoice.billingcountry",
+        "invoice.total"
+      ],
+      "expected_operation": "group_by_sum_order_limit",
+      "order_sensitive": true,
+      "reference_sql": "SELECT billingcountry, SUM(total) AS total_revenue FROM invoice GROUP BY billingcountry ORDER BY total_revenue DESC LIMIT 5",
+      "expected_result": {
+        "columns": [
+          "billingcountry",
+          "total_revenue"
+        ],
+        "rows": [
+          [
+            "USA",
+            523.06
+          ],
+          [
+            "Canada",
+            303.96
+          ],
+          [
+            "France",
+            195.1
+          ],
+          [
+            "Brazil",
+            190.1
+          ],
+          [
+            "Germany",
+            156.48
+          ]
+        ],
+        "row_count": 5,
+        "truncated": false
+      }
+    },
+    {
+      "id": "tf-date-03",
+      "question": "How many tracks cost more than 1.00?",
+      "category": "date_conditional",
+      "difficulty": "easy",
+      "expected_status": "supported",
+      "expected_tables": [
+        "track"
+      ],
+      "expected_columns": [
+        "track.unitprice",
+        "track.trackid"
+      ],
+      "expected_operation": "count_filter",
+      "order_sensitive": false,
+      "reference_sql": "SELECT COUNT(*) AS track_count FROM track WHERE unitprice > 1.00",
+      "expected_result": {
+        "columns": [
+          "track_count"
+        ],
+        "rows": [
+          [
+            213
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false
+      }
+    },
+    {
+      "id": "tf-cx-01",
+      "question": "Which genre generates the most revenue from track sales?",
+      "category": "complex_analytical",
+      "difficulty": "hard",
+      "expected_status": "supported",
+      "expected_tables": [
+        "invoiceline",
+        "track",
+        "genre"
+      ],
+      "expected_columns": [
+        "invoiceline.quantity",
+        "invoiceline.unitprice",
+        "track.trackid",
+        "track.genreid",
+        "genre.name"
+      ],
+      "expected_operation": "multi_join_aggregate_order_limit",
+      "order_sensitive": true,
+      "reference_sql": "SELECT g.name AS genre_name, SUM(il.quantity * il.unitprice) AS total_revenue FROM invoiceline AS il JOIN track AS t ON t.trackid = il.trackid JOIN genre AS g ON g.genreid = t.genreid GROUP BY g.name ORDER BY total_revenue DESC LIMIT 1",
+      "expected_result": {
+        "columns": [
+          "genre_name",
+          "total_revenue"
+        ],
+        "rows": [
+          [
+            "Rock",
+            826.65
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false
+      }
+    },
+    {
+      "id": "tf-cx-02",
+      "question": "For each media type, what is the average track duration in milliseconds and the average unit price?",
+      "category": "complex_analytical",
+      "difficulty": "hard",
+      "expected_status": "supported",
+      "expected_tables": [
+        "track",
+        "mediatype"
+      ],
+      "expected_columns": [
+        "track.milliseconds",
+        "track.unitprice",
+        "track.mediatypeid",
+        "mediatype.name"
+      ],
+      "expected_operation": "join_group_by_multi_avg",
+      "order_sensitive": false,
+      "reference_sql": "SELECT m.name AS media_type, AVG(t.milliseconds) AS avg_duration_ms, AVG(t.unitprice) AS avg_unit_price FROM track AS t JOIN mediatype AS m ON m.mediatypeid = t.mediatypeid GROUP BY m.name",
+      "expected_result": {
+        "columns": [
+          "media_type",
+          "avg_duration_ms",
+          "avg_unit_price"
+        ],
+        "rows": [
+          [
+            "AAC audio file",
+            276506.9090909091,
+            0.99
+          ],
+          [
+            "Protected MPEG-4 video file",
+            2342940.425233645,
+            1.9853271028037383
+          ],
+          [
+            "MPEG audio file",
+            265574.28872775217,
+            0.99
+          ],
+          [
+            "Protected AAC audio file",
+            281723.87341772154,
+            0.99
+          ],
+          [
+            "Purchased AAC audio file",
+            260894.7142857143,
+            0.99
+          ]
+        ],
+        "row_count": 5,
+        "truncated": false
+      }
+    },
+    {
+      "id": "tf-cx-03",
+      "question": "Which customers have spent the most? Show the customer name and total invoice amount for the top 5 customers.",
+      "category": "complex_analytical",
+      "difficulty": "hard",
+      "expected_status": "supported",
+      "expected_tables": [
+        "customer",
+        "invoice"
+      ],
+      "expected_columns": [
+        "customer.firstname",
+        "customer.lastname",
+        "invoice.total",
+        "invoice.customerid"
+      ],
+      "expected_operation": "join_group_by_sum_order_limit",
+      "order_sensitive": true,
+      "reference_sql": "SELECT c.firstname || ' ' || c.lastname AS customer_name, SUM(i.total) AS total_spent FROM invoice AS i JOIN customer AS c ON c.customerid = i.customerid GROUP BY c.firstname, c.lastname ORDER BY total_spent DESC LIMIT 5",
+      "expected_result": {
+        "columns": [
+          "customer_name",
+          "total_spent"
+        ],
+        "rows": [
+          [
+            "Helena Holý",
+            49.62
+          ],
+          [
+            "Richard Cunningham",
+            47.62
+          ],
+          [
+            "Luis Rojas",
+            46.62
+          ],
+          [
+            "Hugh O'Reilly",
+            45.62
+          ],
+          [
+            "Ladislav Kovács",
+            45.62
+          ]
+        ],
+        "row_count": 5,
+        "truncated": false
+      }
+    }
+  ]
+}

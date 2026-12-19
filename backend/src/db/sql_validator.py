@@ -29,7 +29,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
-from typing import Iterable, Optional
+from typing import Iterable, Mapping, Optional, Sequence
 
 import sqlglot
 from pydantic import BaseModel
@@ -76,6 +76,18 @@ class UnsupportedSchemaError(SQLValidationError):
 
 class UnknownTableError(SQLValidationError):
     """Raised when a physical table is not in the introspected allowlist."""
+
+
+class UnknownColumnError(SQLValidationError):
+    """Raised when a column is not in the supplied table catalog."""
+
+
+class AmbiguousColumnError(SQLValidationError):
+    """Raised when an unqualified column matches more than one in-scope table."""
+
+
+class InvalidRelationshipError(SQLValidationError):
+    """Raised when a join equality does not match a declared foreign key."""
 
 
 class DangerousFunctionError(SQLValidationError):
@@ -281,12 +293,35 @@ class SQLValidator:
         *,
         max_rows: int = 1000,
         strict_mode: bool = False,
+        known_columns: Optional[Mapping[str, Iterable[str]]] = None,
+        foreign_keys: Optional[Sequence[tuple[str, str, str, str]]] = None,
     ) -> None:
         self.known_tables: frozenset[str] = frozenset(
             t.strip().lower() for t in known_tables if t and t.strip()
         )
         self.max_rows = max_rows
         self.strict_mode = strict_mode
+        # None keeps the historical table-only policy. A mapping turns on
+        # column and foreign-key grounding without relaxing any other rule.
+        self.known_columns: Optional[dict[str, frozenset[str]]] = None
+        if known_columns is not None:
+            self.known_columns = {
+                table.strip().lower(): frozenset(
+                    column.strip().lower() for column in columns if column and str(column).strip()
+                )
+                for table, columns in known_columns.items()
+                if table and str(table).strip()
+            }
+        self.foreign_keys: frozenset[tuple[str, str, str, str]] = frozenset(
+            (
+                from_table.strip().lower(),
+                from_column.strip().lower(),
+                to_table.strip().lower(),
+                to_column.strip().lower(),
+            )
+            for from_table, from_column, to_table, to_column in (foreign_keys or [])
+            if from_table and from_column and to_table and to_column
+        )
 
     def validate_ast(self, sql: str) -> tuple[exp.Expression, bool]:
         """
@@ -329,6 +364,9 @@ class SQLValidator:
         self._check_functions(ast)
         self._check_limits(ast)
         self._check_scopes_and_tables(ast)
+        if self.known_columns is not None:
+            self._check_columns(ast)
+            self._check_join_relationships(ast)
 
         return ast, has_comments
 
@@ -400,7 +438,15 @@ class SQLValidator:
                         )
 
     def _check_functions(self, ast: exp.Expression) -> None:
+        # COUNT(*) is exp.Count plus exp.Star. The star is an aggregate
+        # argument, not a function name, and is intentionally not allowlisted.
         for func in ast.find_all(exp.Func):
+            # exp.And / exp.Or are boolean connectors, not function calls.
+            # sqlglot models them as exp.Func subclasses, so they must be
+            # skipped before the allowlist check or every AND/OR predicate
+            # would be misclassified as a dangerous function.
+            if isinstance(func, (exp.And, exp.Or)):
+                continue
             # Reject schema-qualified functions (e.g., pg_catalog.pg_sleep(1) or public.fn())
             func_db = getattr(func, "db", None)
             if func_db or isinstance(func.parent, exp.Dot):
@@ -500,3 +546,222 @@ class SQLValidator:
             raise UnknownTableError(
                 f"Table '{table_name}' is not a known table or in-scope CTE."
             )
+
+    def _check_columns(self, ast: exp.Expression) -> None:
+        """Reject unknown, ambiguous, and unqualified star column references."""
+        assert self.known_columns is not None
+        for star in ast.find_all(exp.Star):
+            if not self._star_is_count_argument(star):
+                raise UnknownColumnError(
+                    "SELECT * is not permitted when checking columns. Name each column explicitly."
+                )
+
+        root_scope = build_scope(ast)
+        if root_scope is None:
+            raise SQLParseError("Unable to analyze query scopes.")
+        scope_by_expr = {id(scope.expression): scope for scope in root_scope.traverse()}
+
+        for column in ast.find_all(exp.Column):
+            if isinstance(column.this, exp.Star) or (column.name or "") == "*":
+                continue
+            scope = self._scope_for(column, scope_by_expr, root_scope)
+            sources = {alias.lower(): source for alias, source in scope.sources.items()}
+            name = (column.name or "").strip().lower()
+            qualifier = (column.table or "").strip().lower()
+            if not name:
+                raise UnknownColumnError("A column reference is empty.")
+
+            if not qualifier and self._is_output_alias(column, scope):
+                continue
+
+            if qualifier:
+                if qualifier not in sources:
+                    raise UnknownColumnError(
+                        f"Column '{qualifier}.{name}' does not reference an in-scope table."
+                    )
+                available = self._columns_for_source(sources[qualifier])
+                label = self._source_label(sources[qualifier])
+                if available is None or name not in available:
+                    raise UnknownColumnError(
+                        f"Column '{name}' does not exist on '{label}'."
+                    )
+                continue
+
+            matches = [
+                alias
+                for alias, source in sources.items()
+                if (cols := self._columns_for_source(source)) is not None and name in cols
+            ]
+            if len(matches) == 1:
+                continue
+            if not matches:
+                raise UnknownColumnError(
+                    f"Column '{name}' does not exist on the allowed tables."
+                )
+            raise AmbiguousColumnError(
+                f"Column '{name}' is ambiguous across {', '.join(sorted(matches))}."
+            )
+
+    def _check_join_relationships(self, ast: exp.Expression) -> None:
+        """Require equality joins between physical tables to follow a foreign key."""
+        if not self.foreign_keys:
+            return
+        root_scope = build_scope(ast)
+        if root_scope is None:
+            raise SQLParseError("Unable to analyze query scopes.")
+        scope_by_expr = {id(scope.expression): scope for scope in root_scope.traverse()}
+        allowed_pairs = set(self.foreign_keys) | {
+            (to_table, to_column, from_table, from_column)
+            for from_table, from_column, to_table, to_column in self.foreign_keys
+        }
+
+        for join in ast.find_all(exp.Join):
+            using = join.args.get("using") or []
+            if using:
+                self._check_using_join(join, using, scope_by_expr, root_scope, allowed_pairs)
+                continue
+            on_expr = join.args.get("on")
+            if on_expr is None:
+                continue
+            for comparison in on_expr.find_all(exp.EQ):
+                if not self._predicate_belongs_to_join(comparison, join):
+                    continue
+                left = self._unwrap_column(comparison.left)
+                right = self._unwrap_column(comparison.right)
+                if left is None or right is None:
+                    continue
+                left_ref = self._physical_column(left, scope_by_expr, root_scope)
+                right_ref = self._physical_column(right, scope_by_expr, root_scope)
+                if left_ref is None or right_ref is None:
+                    continue
+                if (*left_ref, *right_ref) not in allowed_pairs:
+                    raise InvalidRelationshipError(
+                        f"Join {left_ref[0]}.{left_ref[1]} = {right_ref[0]}.{right_ref[1]} "
+                        "does not match a declared foreign key."
+                    )
+
+    def _check_using_join(
+        self,
+        join: exp.Join,
+        using: Iterable[exp.Expression],
+        scope_by_expr: dict,
+        root_scope,
+        allowed_pairs: set[tuple[str, str, str, str]],
+    ) -> None:
+        scope = self._scope_for(join, scope_by_expr, root_scope)
+        right = join.this
+        right_name = right.name.lower() if isinstance(right, exp.Table) else ""
+        physical = []
+        for source in scope.sources.values():
+            if isinstance(source, exp.Table):
+                physical.append(source.name.lower())
+        for identifier in using:
+            column_name = (getattr(identifier, "name", "") or "").strip().lower()
+            if not column_name or not right_name:
+                raise InvalidRelationshipError("JOIN USING must name a real foreign-key column.")
+            if column_name not in self.known_columns.get(right_name, frozenset()):
+                raise UnknownColumnError(
+                    f"Column '{column_name}' does not exist on '{right_name}'."
+                )
+            if not any(
+                (right_name, column_name, other, column_name) in allowed_pairs
+                for other in physical
+                if other != right_name
+            ):
+                raise InvalidRelationshipError(
+                    f"JOIN USING ({column_name}) does not match a declared foreign key."
+                )
+
+    def _star_is_count_argument(self, star: exp.Star) -> bool:
+        current = star.parent
+        while current is not None and not isinstance(current, exp.Select):
+            if isinstance(current, exp.Count):
+                return True
+            current = current.parent
+        return False
+
+    def _scope_for(self, node: exp.Expression, scope_by_expr: dict, root_scope):
+        current = node
+        while current is not None:
+            if id(current) in scope_by_expr:
+                return scope_by_expr[id(current)]
+            current = current.parent
+        return root_scope
+
+    def _is_output_alias(self, column: exp.Column, scope) -> bool:
+        clause = column.find_ancestor(exp.Order, exp.Group, exp.Having)
+        if clause is None or clause.parent is not scope.expression:
+            return False
+        return (column.name or "").strip().lower() in self._projection_names(scope)
+
+    def _projection_names(self, scope) -> set[str]:
+        return self._columns_for_source(scope) or set()
+
+    def _columns_for_source(self, source) -> Optional[set[str]]:
+        if isinstance(source, exp.Table):
+            assert self.known_columns is not None
+            columns = self.known_columns.get(source.name.lower())
+            return set(columns) if columns is not None else None
+        expression = getattr(source, "expression", None)
+        sources = getattr(source, "sources", None)
+        if expression is None or sources is None or not isinstance(expression, exp.Select):
+            return None
+        names: set[str] = set()
+        local_sources = {alias.lower(): item for alias, item in sources.items()}
+        for projection in expression.expressions:
+            if isinstance(projection, exp.Star):
+                for item in local_sources.values():
+                    expanded = self._columns_for_source(item)
+                    if expanded:
+                        names.update(expanded)
+                continue
+            if isinstance(projection, exp.Column) and isinstance(projection.this, exp.Star):
+                item = local_sources.get((projection.table or "").lower())
+                expanded = self._columns_for_source(item) if item is not None else None
+                if expanded:
+                    names.update(expanded)
+                continue
+            label = projection.alias_or_name
+            if label:
+                names.add(label.lower())
+        return names
+
+    def _source_label(self, source) -> str:
+        if isinstance(source, exp.Table):
+            return source.name.lower()
+        return "derived table"
+
+    def _unwrap_column(self, expression: Optional[exp.Expression]) -> Optional[exp.Column]:
+        current = expression
+        while isinstance(current, exp.Paren):
+            current = current.this
+        if isinstance(current, exp.Column) and not isinstance(current.this, exp.Star):
+            return current
+        return None
+
+    def _physical_column(self, column: exp.Column, scope_by_expr: dict, root_scope):
+        scope = self._scope_for(column, scope_by_expr, root_scope)
+        sources = {alias.lower(): source for alias, source in scope.sources.items()}
+        qualifier = (column.table or "").strip().lower()
+        if qualifier:
+            source = sources.get(qualifier)
+        else:
+            name = (column.name or "").strip().lower()
+            matches = [
+                source
+                for source in sources.values()
+                if isinstance(source, exp.Table)
+                and name in (self.known_columns or {}).get(source.name.lower(), frozenset())
+            ]
+            source = matches[0] if len(matches) == 1 else None
+        if not isinstance(source, exp.Table):
+            return None
+        return source.name.lower(), (column.name or "").strip().lower()
+
+    def _predicate_belongs_to_join(self, comparison: exp.Expression, join: exp.Join) -> bool:
+        current = comparison.parent
+        while current is not None and current is not join:
+            if isinstance(current, (exp.Select, exp.Subquery)):
+                return False
+            current = current.parent
+        return current is join

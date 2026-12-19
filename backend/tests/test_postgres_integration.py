@@ -340,3 +340,30 @@ async def test_wave3_statement_timeout_and_pool_recovery(reader_cfg):
         "SELECT COUNT(*) FROM artist", cfg=reader_cfg, validator=validator
     )
     assert recovery.rows[0][0] == 275
+
+
+# ── Stage 7 Wave 1: Question Understanding with live Chinook schema ──────────
+
+
+@pytest.mark.asyncio
+async def test_wave1_question_understanding_with_live_introspector(pg_cfg):
+    from backend.src.agents.text_to_sql import (
+        SchemaAwareQuestionAnalyzer,
+        SchemaSupportStatus,
+    )
+
+    introspector = SchemaIntrospector(ttl_seconds=60)
+    engine = get_admin_engine(pg_cfg)
+    schema = await introspector.introspect(engine)
+
+    analyzer = SchemaAwareQuestionAnalyzer(schema)
+    res = await analyzer.analyze("Which artists have the most tracks?")
+    assert res.support_status == SchemaSupportStatus.SUPPORTED
+    table_names = {t.table_name for t in res.relevant_tables}
+    assert {"artist", "album", "track"}.issubset(table_names)
+    assert res.required_operations.aggregation is True
+    assert res.required_operations.group_by is True
+
+    amb = await analyzer.analyze("Show me the best customers.")
+    assert amb.is_ambiguous is True
+    assert amb.support_status == SchemaSupportStatus.AMBIGUOUS

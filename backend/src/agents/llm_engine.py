@@ -1,10 +1,16 @@
 import requests
 
+from backend.src.agents.llm.settings import LLMSettings
 from backend.src.rag.citation import build_grounded_context
 
 
 OLLAMA_URL = "http://localhost:11434/api/generate"
 DEFAULT_MODEL = "llama3.2:1b"
+
+
+def _ollama_generate_url() -> str:
+    """Document-answer endpoint. Shares the Ollama base URL with SQL generation."""
+    return f"{LLMSettings.from_env().base_url.rstrip('/')}/api/generate"
 
 
 def generate_answer(question: str, passages: list, model: str = DEFAULT_MODEL):
@@ -59,7 +65,7 @@ Answer:"""
 
     try:
         response = requests.post(
-            OLLAMA_URL,
+            _ollama_generate_url(),
             json={
                 "model": model,
                 "prompt": prompt,
