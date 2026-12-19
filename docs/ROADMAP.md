@@ -1,6 +1,6 @@
 # DataLens — Rebuild Roadmap (13 Stages)
 
-> **Current Position:** Stages 1–8 Completed | Stages 9–13 Planned
+> **Current Position:** Stages 1–9 Completed | Stages 10–13 Planned
 > **Repository Strategy:** In-place transformation directly on `main` (existing IntelliAsk history preserved in Git; data/code/audit backups stored externally).
 
 ---
@@ -17,7 +17,7 @@
 | 6 | Retrieval engineering | **Completed** |
 | 7 | Text-to-SQL and 30-question benchmark | **Completed** |
 | 8 | MCP integration | **Completed** |
-| 9 | LangGraph workflow and verifier loop | **Planned** |
+| 9 | LangGraph workflow and verifier loop | **Completed** |
 | 10 | Analytics and visualisation | **Planned** |
 | 11 | FastAPI endpoints and SSE | **Planned** |
 | 12 | React frontend | **Planned** |
@@ -92,11 +92,12 @@
 - **Acceptance Criteria:** Tools are discoverable and executable via MCP client/server protocol with Pydantic v2 validation. *(Met: `call_tool`/`list_tools` exercised in tests; live client handshake pending.)*
 
 ### Stage 9 — LangGraph Workflow and Verifier Loop
-- **Status:** **Planned**
+- **Status:** **Completed**
 - **Deliverables:**
-  - Stateful LangGraph workflow (`backend/src/graph/`) implementing `Question → Intent Routing → Schema/Context Retrieval → SQL Generation → SQL Validation → SQL Execution → Result Verification → Retry if Appropriate → Evidence-backed Synthesis`.
-  - Mandatory AST SQL re-validation after every LLM correction, strict configurable max retries, structured error feedback, semantic result verification (treating legitimate empty results as valid), and explicit abstention on unsupported questions.
-- **Acceptance Criteria:** Graph tests verify re-validation before every retry, recovery from induced SQL errors within the retry cap, non-retry on legitimate empty results, and abstention on unsupported queries.
+  - Stateful LangGraph workflow (`backend/src/graph/workflow.py`, `langgraph>=1.2,<2.0`) implementing `Question → Analysis → Retrieval → SQL Generation → Validation → Semantic Verification → Bounded Correction → Read-only Execution → Structured Response`.
+  - Typed `GraphState`, conditional routing for abstention, validation failure, semantic failure, retry exhaustion, and execution failure; every corrected query re-validated by the existing `SQLValidator` and semantic verifier before the safe executor is reachable.
+  - Mandatory AST SQL re-validation after every LLM correction, strict configurable max retries (`LLMSettings.max_attempts`, clamped ≤ 3), structured sanitized error feedback, and explicit abstention on unsupported questions.
+- **Acceptance Criteria:** Graph tests verify re-validation before every retry, recovery from induced SQL errors within the retry cap, non-retry on legitimate empty results, and abstention on unsupported queries. *(Met offline: 14 workflow tests; live LLM/DB runs pending.)*
 
 ### Stage 10 — Analytics and Visualisation
 - **Status:** **Planned**

@@ -2,7 +2,7 @@
 
 **Category:** Agentic AI | Data Analytics | Text-to-SQL | Retrieval-Augmented Generation | Business Intelligence
 
-> **Rebuild Notice:** This repository is undergoing an in-place transformation from the legacy **IntelliAsk** scientific QA codebase into **DataLens**. The documentation below describes the target DataLens architecture and phased roadmap. **Stages 1–8 are complete** (audit/backup, documentation, restructuring, Docker infrastructure, PostgreSQL + safe SQL engine, retrieval engineering, Text-to-SQL with semantic verification, and MCP integration); **Stages 9–13 are planned** (LangGraph orchestration, analytics/visualization, FastAPI SSE, React frontend, OrbitIQ + final evaluation).
+> **Rebuild Notice:** This repository is undergoing an in-place transformation from the legacy **IntelliAsk** scientific QA codebase into **DataLens**. The documentation below describes the target DataLens architecture and phased roadmap. **Stages 1–9 are complete** (audit/backup, documentation, restructuring, Docker infrastructure, PostgreSQL + safe SQL engine, retrieval engineering, Text-to-SQL with semantic verification, MCP integration, and the LangGraph workflow/verifier loop); **Stages 10–13 are planned** (analytics/visualization, FastAPI SSE, React frontend, OrbitIQ + final evaluation).
 
 ---
 
@@ -32,18 +32,18 @@ Users will be able to ask analytical questions such as:
 
 DataLens will translate natural-language questions into SQL, validate the generated SQL against read-only safety rules, execute approved queries against PostgreSQL, and explain the resulting data.
 
-### B. Agentic Workflow via LangGraph *(Planned — Stage 9)*
-LangGraph will orchestrate a stateful, bounded workflow:
+### B. Agentic Workflow via LangGraph *(Implemented — Stage 9)*
+`backend/src/graph/workflow.py` orchestrates a stateful, bounded workflow on the official `langgraph` SDK (`langgraph>=1.2,<2.0`):
 
-`Question → Intent Routing → Schema/Context Retrieval → SQL Generation → SQL Validation → SQL Execution → Result Verification → Retry if Appropriate → Evidence-backed Synthesis`
+`Question → Analysis → Retrieval → SQL Generation → SQL Validation → Semantic Verification → Bounded Correction → Read-only Execution → Structured Response`
 
 Key workflow guarantees:
-- **Validation Before Every Execution:** Every generated or LLM-repaired SQL query must pass AST-based validation before execution.
-- **Bounded Retries with Structured Feedback:** Retries are capped at a strict configurable maximum, and structured validation or execution errors are returned to the correction step.
-- **Semantic Result Verification:** Successful SQL execution does not automatically mean the answer is correct; results are checked against the original user question. Empty query results are not treated as automatic errors because they may be legitimate.
-- **Targeted Retries & Abstention:** Retries occur only for genuine validation, execution, or identifiable semantic issues; unsupported questions result in an explicit abstention rather than invented answers.
+- **Validation Before Every Execution:** Every generated or LLM-repaired SQL query passes the focused `SQLValidator`, then the Stage 7 semantic verifier — failed verification routes back to correction or terminates; it can never reach the executor.
+- **Bounded Retries with Structured Feedback:** Retries are capped by `LLMSettings.max_attempts` (≤ 3); sanitized validation/semantic diagnostics feed the correction prompt.
+- **Single Execution Path:** Execution goes only through Stage 5 `execute_query` (AST re-validation, `READ ONLY` transaction, `datalens_reader` role, row cap, statement timeout).
+- **Evidence & Abstention:** Retrieved chunks are returned as untrusted evidence metadata (never injected as instructions); unsupported or ambiguous questions produce an explicit abstention without any LLM call.
 
-*(None of the LangGraph workflow steps are implemented yet; they are scheduled for Stage 9.)*
+*Note: post-execution semantic result verification (empty-result handling) remains a documented limitation — execution success currently implies result acceptance.*
 
 ### C. Retrieval-Augmented Generation *(Legacy Baseline Preserved; Modern Configurations Planned — Stage 6)*
 DataLens will support **three independently selectable retrieval configurations** for schema/knowledge retrieval and empirical benchmarking:
@@ -234,7 +234,7 @@ ollama pull llama3.2:1b
 | 6 | Retrieval engineering | Completed |
 | 7 | Text-to-SQL and 30-question benchmark | Completed (Waves 1–7.1) |
 | 8 | MCP integration | Completed |
-| 9 | LangGraph workflow and verifier loop | Planned |
+| 9 | LangGraph workflow and verifier loop | Completed |
 | 10 | Analytics and visualisation | Planned |
 | 11 | FastAPI endpoints and SSE | Planned |
 | 12 | React frontend | Planned |
