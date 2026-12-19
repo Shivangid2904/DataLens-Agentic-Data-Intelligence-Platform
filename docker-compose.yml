@@ -66,6 +66,10 @@ services:
       OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2:1b}
 
+      # LLM generation tuning (CPU-bound local models need longer timeouts)
+      SQL_LLM_TIMEOUT_SECONDS: ${SQL_LLM_TIMEOUT_SECONDS:-60}
+      SQL_LLM_MAX_ATTEMPTS: ${SQL_LLM_MAX_ATTEMPTS:-3}
+
       # Existing SQLite path
       PAPERS_DB_PATH: data/papers.db
     volumes:

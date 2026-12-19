@@ -1,6 +1,6 @@
 # DataLens — Rebuild Roadmap (13 Stages)
 
-> **Current Position:** Stages 1–11 Completed | Stages 12–13 Planned
+> **Current Position:** Stages 1–12 Completed | Stage 13 Planned
 > **Repository Strategy:** In-place transformation directly on `main` (existing IntelliAsk history preserved in Git; data/code/audit backups stored externally).
 
 ---
@@ -20,7 +20,7 @@
 | 9 | LangGraph workflow and verifier loop | **Completed** |
 | 10 | Analytics and visualisation | **Completed** |
 | 11 | FastAPI endpoints and SSE | **Completed** |
-| 12 | React frontend | **Planned** |
+| 12 | React frontend | **Completed** |
 | 13 | OrbitIQ integration, final evaluation, CI and deployment | **Planned** |
 
 ---
@@ -118,10 +118,14 @@
 - **Acceptance Criteria:** All REST and SSE endpoints pass integration tests with mocked LLM/DB fixtures and live readiness probes. *(Met offline: 12 SSE tests + full regression; live probes pending deployment.)*
 
 ### Stage 12 — React Frontend
-- **Status:** **Planned**
+- **Status:** **Completed**
 - **Deliverables:**
-  - Upgraded React + TypeScript + Vite + Tailwind CSS UI using **TanStack Query** and **Recharts** for interactive charts, SQL inspection, tabular results, and evidence panels.
-- **Acceptance Criteria:** Frontend lint, typecheck, unit tests, and production build pass; all DataLens views render cleanly.
+  - DataLens analytics workspace (`frontend/src/datalens/`) with the approved Powder Blue on Pure Black design system (scoped `.dl-root` tokens — legacy IntelliAsk theme untouched).
+  - Sidebar shell (New Query, Workspace, Query History, Datasets, MCP Tools, Settings), header with live backend health, NL query composer with run/stop controls.
+  - SSE integration via `POST /api/datalens/query/stream` — all six event types, AbortController cancellation, live stage timeline, request IDs.
+  - Results: SQL inspector, formatted table, Recharts visualizations driven by backend `ChartSpec` (bar/line/pie/donut/scatter/histogram), KPI cards, trend summaries, warnings-only verification panel.
+  - TypeScript contracts (`frontend/src/lib/datalens.ts`) and local query history (localStorage).
+- **Acceptance Criteria:** Frontend lint, typecheck, unit tests, and production build pass; all DataLens views render cleanly. *(Met: tsc clean, oxlint clean, 62 tests pass, vite build OK; live backend SSE smoke test pending deployment.)*
 
 ### Stage 13 — OrbitIQ Integration, Final Evaluation, CI and Deployment
 - **Status:** **Planned**

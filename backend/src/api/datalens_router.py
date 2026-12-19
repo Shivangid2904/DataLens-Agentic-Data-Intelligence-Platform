@@ -190,12 +190,39 @@ def _sse(event_type: str, request_id: str, payload: dict) -> str:
     return f"event: {event_type}\ndata: {json.dumps(envelope, default=str)}\n\n"
 
 
+#: GraphState.status values that represent a terminal node outcome. Any other
+#: value (e.g. "pending") means the node finished its work successfully.
+_TERMINAL_NODE_STATUSES = {
+    "completed",
+    "abstained",
+    "generation_failed",
+    "validation_failed",
+    "semantic_failed",
+    "execution_failed",
+}
+
+
 def _stage_payload(node: str, delta: dict) -> dict:
-    """Curated stage payload — node name + attempt only, never raw state."""
+    """
+    Curated stage payload — node name + attempt + real node outcome.
+
+    Nodes return the full GraphState, so `delta["status"]` carries the
+    workflow status after that node ran. Mid-pipeline nodes leave it
+    "pending"; failure/terminal nodes set a terminal status. Reporting the
+    real status lets clients distinguish a completed stage from the stage
+    that actually failed (previously every stage looked "completed").
+    """
     payload: dict[str, Any] = {"node": node, "status": "completed"}
     attempt = delta.get("attempt")
     if isinstance(attempt, int):
         payload["attempt"] = attempt
+    node_status = delta.get("status")
+    if isinstance(node_status, str) and node_status in _TERMINAL_NODE_STATUSES:
+        payload["status"] = node_status
+        if node_status not in {"completed", "abstained"}:
+            error_message = delta.get("error_message")
+            if isinstance(error_message, str) and error_message:
+                payload["error_message"] = error_message
     return payload
 
 

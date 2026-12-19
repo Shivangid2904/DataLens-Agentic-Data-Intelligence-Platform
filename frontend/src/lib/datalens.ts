@@ -159,8 +159,13 @@ export interface QueryStartedPayload {
 
 export interface StagePayload {
   node: string
+  /** 'completed' for successful nodes; terminal GraphState status on failure
+   *  (generation_failed, validation_failed, semantic_failed,
+   *  execution_failed, abstained, completed). */
   status: 'completed' | string
   attempt?: number
+  /** Sanitized failure reason, present only on failed stage outcomes. */
+  error_message?: string
 }
 
 export interface ResultReadyPayload {
