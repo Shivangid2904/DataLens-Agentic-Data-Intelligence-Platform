@@ -283,6 +283,41 @@ class TestExecutionFailure:
         assert response["status"] == "execution_failed"
         assert "hunter2" not in json.dumps(response)
 
+    @pytest.mark.asyncio
+    async def test_execution_failure_skips_stage10_nodes(self, monkeypatch):
+        """F1 regression: execution failure must not produce empty-result
+        analytics/verification/chart artifacts."""
+        mock = AsyncMock(
+            side_effect=DatabaseQueryError("relation missing")
+        )
+        monkeypatch.setattr(
+            "backend.src.graph.workflow.execute_query", mock
+        )
+        pipeline, _ = await _pipeline(
+            lambda s, u: _json_sql("SELECT name FROM artist")
+        )
+        graph = build_datalens_graph(pipeline)
+        response = await run_question(graph, "List artist names")
+
+        assert response["status"] == "execution_failed"
+        assert response["result_verification"] is None
+        assert response["analytics"] is None
+        assert response["chart_spec"] is None
+        assert response["answer_summary"]  # finalize still ran
+
+    @pytest.mark.asyncio
+    async def test_execution_success_runs_stage10_nodes(self, exec_mock):
+        pipeline, _ = await _pipeline(
+            lambda s, u: _json_sql("SELECT name FROM artist")
+        )
+        graph = build_datalens_graph(pipeline)
+        response = await run_question(graph, "List artist names")
+
+        assert response["status"] == "completed"
+        assert response["result_verification"] is not None
+        assert response["analytics"] is not None
+        assert response["chart_spec"] is not None
+
 
 # ── 5. Abstention and state integrity ─────────────────────────────────────────
 

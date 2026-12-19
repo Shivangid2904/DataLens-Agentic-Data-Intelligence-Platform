@@ -1,6 +1,6 @@
 # DataLens — Rebuild Roadmap (13 Stages)
 
-> **Current Position:** Stages 1–9 Completed | Stages 10–13 Planned
+> **Current Position:** Stages 1–10 Completed | Stages 11–13 Planned
 > **Repository Strategy:** In-place transformation directly on `main` (existing IntelliAsk history preserved in Git; data/code/audit backups stored externally).
 
 ---
@@ -18,7 +18,7 @@
 | 7 | Text-to-SQL and 30-question benchmark | **Completed** |
 | 8 | MCP integration | **Completed** |
 | 9 | LangGraph workflow and verifier loop | **Completed** |
-| 10 | Analytics and visualisation | **Planned** |
+| 10 | Analytics and visualisation | **Completed** |
 | 11 | FastAPI endpoints and SSE | **Planned** |
 | 12 | React frontend | **Planned** |
 | 13 | OrbitIQ integration, final evaluation, CI and deployment | **Planned** |
@@ -100,10 +100,14 @@
 - **Acceptance Criteria:** Graph tests verify re-validation before every retry, recovery from induced SQL errors within the retry cap, non-retry on legitimate empty results, and abstention on unsupported queries. *(Met offline: 14 workflow tests; live LLM/DB runs pending.)*
 
 ### Stage 10 — Analytics and Visualisation
-- **Status:** **Planned**
+- **Status:** **Completed**
 - **Deliverables:**
-  - Analytical post-processing and chart-specification generator (bar, line, pie, trend, comparison) driven by verified SQL result sets.
-- **Acceptance Criteria:** Structured chart payloads validate against Pydantic v2 schemas and match actual query outputs.
+  - `backend/src/analytics/` — deterministic result analytics (column type inference, numeric stats, KPI extraction, trend direction, distribution summaries, empty/truncated handling).
+  - Warnings-only `ResultVerification` (structural, column relevance, top-N ORDER BY/LIMIT, aggregation presence, GROUP BY grain, truncation) — never blocks execution, never retries SQL.
+  - Pydantic v2 `ChartSpec` contract (bar, line, pie, donut, scatter, histogram, kpi, table) with rule-based deterministic selection and spec validation + table fallback.
+  - Three new LangGraph nodes (`verify_result` → `analyze_results` → `specify_chart`) between execution and finalize; response extended with analytics, verification, chart_spec, and deterministic answer_summary.
+  - `POST /api/datalens/query` endpoint (`backend/src/api/datalens_router.py`) exposing the full workflow contract for Stage 11 SSE / Stage 12 frontend.
+- **Acceptance Criteria:** Structured chart payloads validate against Pydantic v2 schemas and match actual query outputs. *(Met offline: 41 Stage 10 tests; live rendering pending Stage 12.)*
 
 ### Stage 11 — FastAPI Endpoints and SSE
 - **Status:** **Planned**

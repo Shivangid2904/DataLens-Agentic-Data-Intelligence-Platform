@@ -22,6 +22,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend.src.api.config import APIConfig
 from backend.src.api.db_router import router as db_router
+from backend.src.api.datalens_router import router as datalens_router
 from backend.src.db.config import PostgresConfig
 from backend.src.db.engine import dispose_engines, probe_admin_connection
 from backend.src.db.introspector import SchemaIntrospector
@@ -477,6 +478,8 @@ def create_app(config: Optional[APIConfig] = None) -> FastAPI:
     # Foundational Endpoints
     # Stage 5: Database router (/api/db/health, /api/db/schema)
     app.include_router(db_router)
+    # Stage 10: DataLens question workflow (/api/datalens/query)
+    app.include_router(datalens_router)
 
     @app.get(
         "/api/health",

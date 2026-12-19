@@ -61,6 +61,14 @@ from backend.src.db.sql_executor import (
     execute_query,
 )
 from backend.src.db.sql_validator import SQLValidationError
+from backend.src.analytics.analyzer import analyze_result
+from backend.src.analytics.chart_spec import (
+    ChartSpec,
+    ChartType,
+    select_chart_spec,
+    validate_chart_spec,
+)
+from backend.src.analytics.result_verification import verify_result
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +102,9 @@ class GraphState(TypedDict, total=False):
     previous_error: Optional[str]
     attempts_log: list[dict]
     execution: Optional[dict]
+    result_verification: Optional[dict]
+    analytics: Optional[dict]
+    chart_spec: Optional[dict]
     status: str  # pending|abstained|generation_failed|validation_failed|
     #          semantic_failed|execution_failed|completed
     error_message: Optional[str]
@@ -413,6 +424,87 @@ def build_datalens_graph(
             "status": "completed",
         }
 
+    # ── Stage 10 nodes: result verification → analytics → chart spec ────
+
+    def verify_result_node(state: GraphState) -> GraphState:
+        execution = state.get("execution") or {}
+        understanding = state.get("understanding")
+        relevant_columns = (
+            [f"{c.table_name}.{c.column_name}" for c in understanding.relevant_columns]
+            if understanding is not None
+            else None
+        )
+        verification = verify_result(
+            question=state["question"],
+            columns=execution.get("columns") or [],
+            rows=execution.get("rows") or [],
+            truncated=bool(execution.get("truncated")),
+            generated_sql=state.get("normalized_sql") or state.get("sql"),
+            relevant_columns=relevant_columns,
+        )
+        return {**state, "result_verification": verification.model_dump(mode="json")}
+
+    def analyze_results_node(state: GraphState) -> GraphState:
+        execution = state.get("execution") or {}
+        analytics = analyze_result(
+            execution.get("columns") or [],
+            execution.get("rows") or [],
+            truncated=bool(execution.get("truncated")),
+        )
+        return {**state, "analytics": analytics.model_dump(mode="json")}
+
+    def specify_chart_node(state: GraphState) -> GraphState:
+        execution = state.get("execution") or {}
+        columns = execution.get("columns") or []
+        rows = execution.get("rows") or []
+        analytics = analyze_result(
+            columns, rows, truncated=bool(execution.get("truncated"))
+        )
+        spec = select_chart_spec(
+            analytics,
+            question=state["question"],
+            columns=columns,
+            rows=rows,
+        )
+        errors = validate_chart_spec(spec, columns)
+        if errors:
+            # Deterministic fallback: never emit an invalid spec.
+            spec = ChartSpec(
+                chart_type=ChartType.TABLE,
+                title=state["question"].strip()[:120] or "Query results",
+                data=[
+                    {name: (row[i] if i < len(row) else None) for i, name in enumerate(columns)}
+                    for row in rows[:500]
+                ],
+                max_points=500,
+                truncated=bool(execution.get("truncated")),
+                confidence=0.9,
+                fallback_reason="chart spec validation failed: " + "; ".join(errors[:3]),
+            )
+        return {**state, "chart_spec": spec.model_dump(mode="json")}
+
+    def _answer_summary(state: GraphState) -> str:
+        execution = state.get("execution") or {}
+        status = state.get("status", "pending")
+        if status != "completed":
+            return state.get("error_message") or f"Query ended with status '{status}'."
+        row_count = execution.get("row_count", 0)
+        truncated = " (truncated)" if execution.get("truncated") else ""
+        base = f"Returned {row_count} row(s){truncated}."
+        verification = state.get("result_verification") or {}
+        warnings = [
+            d["code"] for d in verification.get("diagnostics", [])
+            if d.get("severity") == "warning"
+        ]
+        if verification.get("is_empty"):
+            base += " The result set is empty; this may be legitimate."
+        if warnings:
+            base += f" Verification warnings: {', '.join(sorted(set(warnings)))}."
+        chart = state.get("chart_spec") or {}
+        if chart.get("chart_type") and chart["chart_type"] != "table":
+            base += f" Suggested visualization: {chart['chart_type']}."
+        return base
+
     def finalize(state: GraphState) -> GraphState:
         status = state.get("status", "pending")
         execution = state.get("execution") or {}
@@ -434,6 +526,10 @@ def build_datalens_graph(
             "row_count": execution.get("row_count", 0),
             "truncated": execution.get("truncated", False),
             "execution_time_ms": execution.get("execution_time_ms"),
+            "result_verification": state.get("result_verification"),
+            "analytics": state.get("analytics"),
+            "chart_spec": state.get("chart_spec"),
+            "answer_summary": _answer_summary(state),
             "error_message": state.get("error_message"),
         }
         return {**state, "response": response}
@@ -446,6 +542,9 @@ def build_datalens_graph(
     graph.add_node("validate", validate)
     graph.add_node("semantic_verify", semantic_verify)
     graph.add_node("execute", execute)
+    graph.add_node("verify_result", verify_result_node)
+    graph.add_node("analyze_results", analyze_results_node)
+    graph.add_node("specify_chart", specify_chart_node)
     graph.add_node("finalize", finalize)
 
     graph.add_edge(START, "analyze")
@@ -477,7 +576,17 @@ def build_datalens_graph(
     graph.add_conditional_edges(
         "semantic_verify", after_semantic, ["execute", "generate", "finalize"]
     )
-    graph.add_edge("execute", "finalize")
+    def after_execute(state: GraphState) -> str:
+        # Stage 10 analytics/verification/chart nodes only run on successful
+        # execution; failures finalize directly (F1 audit fix).
+        return "verify_result" if state.get("status") == "completed" else "finalize"
+
+    graph.add_conditional_edges(
+        "execute", after_execute, ["verify_result", "finalize"]
+    )
+    graph.add_edge("verify_result", "analyze_results")
+    graph.add_edge("analyze_results", "specify_chart")
+    graph.add_edge("specify_chart", "finalize")
     graph.add_edge("finalize", END)
 
     return graph.compile()

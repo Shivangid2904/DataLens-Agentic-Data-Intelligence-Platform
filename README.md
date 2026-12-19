@@ -2,7 +2,7 @@
 
 **Category:** Agentic AI | Data Analytics | Text-to-SQL | Retrieval-Augmented Generation | Business Intelligence
 
-> **Rebuild Notice:** This repository is undergoing an in-place transformation from the legacy **IntelliAsk** scientific QA codebase into **DataLens**. The documentation below describes the target DataLens architecture and phased roadmap. **Stages 1–9 are complete** (audit/backup, documentation, restructuring, Docker infrastructure, PostgreSQL + safe SQL engine, retrieval engineering, Text-to-SQL with semantic verification, MCP integration, and the LangGraph workflow/verifier loop); **Stages 10–13 are planned** (analytics/visualization, FastAPI SSE, React frontend, OrbitIQ + final evaluation).
+> **Rebuild Notice:** This repository is undergoing an in-place transformation from the legacy **IntelliAsk** scientific QA codebase into **DataLens**. The documentation below describes the target DataLens architecture and phased roadmap. **Stages 1–10 are complete** (audit/backup, documentation, restructuring, Docker infrastructure, PostgreSQL + safe SQL engine, retrieval engineering, Text-to-SQL with semantic verification, MCP integration, LangGraph workflow/verifier loop, and analytics/visualization specs); **Stages 11–13 are planned** (FastAPI SSE, React frontend, OrbitIQ + final evaluation).
 
 ---
 
@@ -82,11 +82,13 @@ The Stage 5 SQL security boundary is preserved end-to-end: execution flows only 
 
 **Stage 8 verification:** `backend/tests/test_mcp_servers.py` — 21 passed; Stage 5–7 + MCP regression suite — 342 passed, 1 skipped. Live MCP client handshake and live retrieval against `pgvector` remain unverified (all tests use injected mocks). A pre-existing collection issue in `backend/tests/test_app_hybrid_gate.py` (legacy `app` import, unrelated to Stage 8) is documented separately.
 
-### F. Analytics & Visualization *(Planned — Stages 10, 12)*
-DataLens will generate structured analytical summaries and interactive **Recharts** visualizations from query results, including:
-- Bar charts, line charts, and pie charts.
-- Trend and comparative analyses.
-- Evidence-backed analytical narratives paired with underlying tabular data and SQL.
+### F. Analytics & Visualization *(Backend Implemented — Stage 10; Rendering Planned — Stage 12)*
+`backend/src/analytics/` provides deterministic post-execution analytics over verified SQL result sets:
+
+- **Result analytics:** column type inference (numeric/categorical/temporal/boolean/text), numeric statistics, KPI extraction for single-row aggregates, trend direction, distribution summaries, and empty/truncated handling.
+- **Result verification (warnings-only):** structural, column-relevance, top-N `ORDER BY`/`LIMIT`, aggregation-presence, `GROUP BY` grain, and truncation diagnostics — never blocks execution, never retries SQL.
+- **ChartSpec contract:** Pydantic v2 `ChartSpec` (bar, line, pie, donut, scatter, histogram, kpi, table) with rule-based deterministic selection, field validation, and safe table fallback. Frontend-ready column-name-keyed data rows for Stage 12 Recharts rendering.
+- **API:** `POST /api/datalens/query` returns status, SQL, rows, analytics, verification diagnostics, chart spec, and a deterministic answer summary.
 
 ### G. Evidence Grounding & Verification *(Partial Legacy Foundation; Full Verification Planned — Stages 5, 6, 9)*
 - **SQL Safety & Validation:** Only a single read-only SQL statement (`SELECT` or safe `WITH ... SELECT`) is permitted. Validation uses **SQL parsing / AST-based analysis** (never keyword checks alone) to reject data-modifying CTEs, DDL/DML (`INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `TRUNCATE`, `GRANT`, `COPY`), and multi-statement payloads. Execution is further bounded by PostgreSQL read-only database permissions, read-only transactions, configurable row limits, and statement timeouts. Every LLM-generated correction is re-validated before execution.
@@ -235,7 +237,7 @@ ollama pull llama3.2:1b
 | 7 | Text-to-SQL and 30-question benchmark | Completed (Waves 1–7.1) |
 | 8 | MCP integration | Completed |
 | 9 | LangGraph workflow and verifier loop | Completed |
-| 10 | Analytics and visualisation | Planned |
+| 10 | Analytics and visualisation | Completed |
 | 11 | FastAPI endpoints and SSE | Planned |
 | 12 | React frontend | Planned |
 | 13 | OrbitIQ integration, final evaluation, CI and deployment | Planned |
