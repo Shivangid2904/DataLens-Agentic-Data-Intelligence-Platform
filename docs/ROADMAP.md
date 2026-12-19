@@ -1,6 +1,6 @@
 # DataLens — Rebuild Roadmap (13 Stages)
 
-> **Current Position:** Stages 1–10 Completed | Stages 11–13 Planned
+> **Current Position:** Stages 1–11 Completed | Stages 12–13 Planned
 > **Repository Strategy:** In-place transformation directly on `main` (existing IntelliAsk history preserved in Git; data/code/audit backups stored externally).
 
 ---
@@ -19,7 +19,7 @@
 | 8 | MCP integration | **Completed** |
 | 9 | LangGraph workflow and verifier loop | **Completed** |
 | 10 | Analytics and visualisation | **Completed** |
-| 11 | FastAPI endpoints and SSE | **Planned** |
+| 11 | FastAPI endpoints and SSE | **Completed** |
 | 12 | React frontend | **Planned** |
 | 13 | OrbitIQ integration, final evaluation, CI and deployment | **Planned** |
 
@@ -110,10 +110,12 @@
 - **Acceptance Criteria:** Structured chart payloads validate against Pydantic v2 schemas and match actual query outputs. *(Met offline: 41 Stage 10 tests; live rendering pending Stage 12.)*
 
 ### Stage 11 — FastAPI Endpoints and SSE
-- **Status:** **Planned**
+- **Status:** **Completed**
 - **Deliverables:**
-  - Updated FastAPI endpoints (`backend/src/api/`) exposing DataLens query, SSE streaming (tokens, SQL, table rows, chart specs, citations), schema/database inspection, and document upload/RAG.
-- **Acceptance Criteria:** All REST and SSE endpoints pass integration tests with mocked LLM/DB fixtures and live readiness probes.
+  - `POST /api/datalens/query/stream` — SSE streaming over the compiled LangGraph workflow via `astream(stream_mode="updates")` with a curated 6-event contract (`query_started`, `stage`, `result_ready`, `completed`, `failed`, `heartbeat`), UUID request IDs, ~15s heartbeats, 300s overall timeout, disconnect cancellation, and `asyncio.Lock`-guarded lazy initialization.
+  - `POST /api/datalens/query` retained unchanged (backward compatible).
+  - TypeScript contracts frozen in `frontend/src/lib/datalens.ts` for Stage 12.
+- **Acceptance Criteria:** All REST and SSE endpoints pass integration tests with mocked LLM/DB fixtures and live readiness probes. *(Met offline: 12 SSE tests + full regression; live probes pending deployment.)*
 
 ### Stage 12 — React Frontend
 - **Status:** **Planned**

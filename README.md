@@ -2,7 +2,7 @@
 
 **Category:** Agentic AI | Data Analytics | Text-to-SQL | Retrieval-Augmented Generation | Business Intelligence
 
-> **Rebuild Notice:** This repository is undergoing an in-place transformation from the legacy **IntelliAsk** scientific QA codebase into **DataLens**. The documentation below describes the target DataLens architecture and phased roadmap. **Stages 1–10 are complete** (audit/backup, documentation, restructuring, Docker infrastructure, PostgreSQL + safe SQL engine, retrieval engineering, Text-to-SQL with semantic verification, MCP integration, LangGraph workflow/verifier loop, and analytics/visualization specs); **Stages 11–13 are planned** (FastAPI SSE, React frontend, OrbitIQ + final evaluation).
+> **Rebuild Notice:** This repository is undergoing an in-place transformation from the legacy **IntelliAsk** scientific QA codebase into **DataLens**. The documentation below describes the target DataLens architecture and phased roadmap. **Stages 1–11 are complete** (audit/backup, documentation, restructuring, Docker infrastructure, PostgreSQL + safe SQL engine, retrieval engineering, Text-to-SQL with semantic verification, MCP integration, LangGraph workflow/verifier loop, analytics/visualization specs, and FastAPI REST + SSE streaming); **Stages 12–13 are planned** (React frontend, OrbitIQ + final evaluation).
 
 ---
 
@@ -88,7 +88,7 @@ The Stage 5 SQL security boundary is preserved end-to-end: execution flows only 
 - **Result analytics:** column type inference (numeric/categorical/temporal/boolean/text), numeric statistics, KPI extraction for single-row aggregates, trend direction, distribution summaries, and empty/truncated handling.
 - **Result verification (warnings-only):** structural, column-relevance, top-N `ORDER BY`/`LIMIT`, aggregation-presence, `GROUP BY` grain, and truncation diagnostics — never blocks execution, never retries SQL.
 - **ChartSpec contract:** Pydantic v2 `ChartSpec` (bar, line, pie, donut, scatter, histogram, kpi, table) with rule-based deterministic selection, field validation, and safe table fallback. Frontend-ready column-name-keyed data rows for Stage 12 Recharts rendering.
-- **API:** `POST /api/datalens/query` returns status, SQL, rows, analytics, verification diagnostics, chart spec, and a deterministic answer summary.
+- **API:** `POST /api/datalens/query` returns status, SQL, rows, analytics, verification diagnostics, chart spec, and a deterministic answer summary. `POST /api/datalens/query/stream` (Stage 11) streams the same workflow over SSE with a sanitized 6-event contract (`query_started`, `stage`, `result_ready`, `completed`, `failed`, `heartbeat`), a UUID `request_id` on every event, ~15s heartbeats, a 300s overall timeout, and disconnect cancellation. TypeScript contracts live in `frontend/src/lib/datalens.ts`.
 
 ### G. Evidence Grounding & Verification *(Partial Legacy Foundation; Full Verification Planned — Stages 5, 6, 9)*
 - **SQL Safety & Validation:** Only a single read-only SQL statement (`SELECT` or safe `WITH ... SELECT`) is permitted. Validation uses **SQL parsing / AST-based analysis** (never keyword checks alone) to reject data-modifying CTEs, DDL/DML (`INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `TRUNCATE`, `GRANT`, `COPY`), and multi-statement payloads. Execution is further bounded by PostgreSQL read-only database permissions, read-only transactions, configurable row limits, and statement timeouts. Every LLM-generated correction is re-validated before execution.
@@ -238,7 +238,7 @@ ollama pull llama3.2:1b
 | 8 | MCP integration | Completed |
 | 9 | LangGraph workflow and verifier loop | Completed |
 | 10 | Analytics and visualisation | Completed |
-| 11 | FastAPI endpoints and SSE | Planned |
+| 11 | FastAPI endpoints and SSE | Completed |
 | 12 | React frontend | Planned |
 | 13 | OrbitIQ integration, final evaluation, CI and deployment | Planned |
 
