@@ -45,11 +45,12 @@ frontend/.cache
 *.db-shm
 *.db.bak*
 *.index
-# Exclude data/ contents EXCEPT the OrbitIQ source CSV, which the
-# orbitiq-loader compose service needs inside the backend image.
+# Exclude data/ contents EXCEPT the OrbitIQ source CSV (orbitiq-loader)
+# and the retrieval corpus (BM25 lexical index priming for hybrid RAG).
 # (Parent dir must stay un-excluded for the negation to work.)
 data/*
 !data/orbitiq/
+!data/corpus/
 
 # ── OS / IDE ──────────────────────────────────────────────────────────────────
 .DS_Store

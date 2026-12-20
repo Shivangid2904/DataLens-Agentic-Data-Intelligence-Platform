@@ -347,3 +347,31 @@ volumes, non-default ports) — the development stack was not touched:
 - CI workflow is configured but has not yet run on GitHub-hosted runners.
 - Live SSE streaming was verified via unit/integration tests; a manual
   browser session against the deployed stack was not performed.
+
+---
+
+## 10. Stage 15 re-benchmarks (under Stage 14 code)
+
+Both datasets were re-run end-to-end against live PostgreSQL + Ollama
+(`ollama / llama3.2:latest`, max attempts 3, strict comparison policy) after
+the Stage 14 query/verifier/UI fixes (`787ee7f`).
+
+| Dataset | Artifact dir | Cases | Table acc. | Col. acc. | Gen. success | Exec. success | End-to-end | Avg latency |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Chinook | `evaluation/results/stage15_chinook_llama/` | 30 | 30/30 (100%) | 20/30 (66.7%) | 29/30 (96.7%) | 96.6% | **12/30 (40.0%)** | 47.2 s |
+| OrbitIQ | `evaluation/results/stage15_orbitiq_llama/` | 20 | 20/20 (100%) | 10/20 (50.0%) | 10/20 (50.0%) | 90.0% | **3/20 (15.0%)** | 60.1 s |
+
+- **Chinook Stage 15 vs Stage 13 (`llama3.2:latest`):** end-to-end rose from
+  9/30 (30.0%) → **12/30 (40.0%)**, generation/validation success from 80.0%
+  → **96.7%**, and avg latency dropped from 63.8 s → 47.2 s. Remaining
+  failures: `result_mismatch` (16), `dangerous_function_rejected` (1:
+  `tf-agg-04`), `execution_failure` (1: `tf-date-01`, where attempt 1 was
+  rejected by semantic verification for `missing_order_by`, and attempt 2 added
+  `ORDER BY invoicedate`, passed validation, and failed PostgreSQL execution
+  because `invoice.invoicedate` was not included in the `GROUP BY` clause,
+  yielding 28/29 = 96.55% execution success).
+- **OrbitIQ Stage 15 vs Stage 13 (`llama3.2:latest`):** end-to-end remains
+  **3/20 (15.0%)**, execution success of validated queries rose from 81.8% →
+  **90.0%**, with 10 cases exhausting 3 attempts (`missing_column`: 6,
+  `result_mismatch`: 6, `semantic_verification_failure`: 2, `incorrect_join`:
+  2, `execution_failure`: 1).

@@ -140,3 +140,24 @@
   - Docker Compose: OrbitIQ init scripts (`db/init/05_orbitiq_setup.sh` + `db/init/orbitiq/`), `orbitiq-loader` one-shot service, reader permissions for both databases.
   - `docs/EVALUATION.md` with measured benchmark results.
 - **Acceptance Criteria:** Chinook remains fully functional; OrbitIQ isolated end-to-end; CI configured; deployment verified; documentation reflects measured results only.
+
+### Stage 14 — Query Reliability & UI Fixes
+- **Status:** **Completed** (`787ee7f`)
+- **Deliverables:**
+  - System-health model: `/api/readiness` probes each configured Postgres dataset via pooled `probe_admin_connection` (4s budget, concurrent); legacy SQLite demoted to informational; frontend offline hysteresis (≥2 consecutive failures) in `DLHeader.tsx`.
+  - Semantic verifier hardening: unused-join warning restricted to genuine JOIN targets; new correctable errors `ungrouped_column` (GROUP BY/PK-aware), `extreme_value_subquery`, `missing_order_by`, `nested_aggregate` (query-scope-aware), grain-multiplying join escalation; `context_tables` prompt scoping (≥30% relevance cutoff, bridges kept).
+  - Analyzer fixes: superlatives no longer imply aggregation; temporal-series phrasing ("by decade", "per year", "over time") implies COUNT+GROUP BY+ORDER BY.
+  - SQL validator: `exp.Case`/`exp.If` excluded from the function allowlist.
+  - KPI visualization: empty chart frame suppressed for `kpi` ChartSpecs.
+  - 42 regression tests (`backend/tests/test_stage14_issue_fixes.py`); all six reported issues verified end-to-end.
+- **Acceptance Criteria:** All six screenshot-reported issues fixed and verified; 1,135 backend tests pass; frontend tsc/lint/62 tests/build clean.
+
+### Stage 15 — Portfolio Readiness & Technical Proof
+- **Status:** **Completed**
+- **Deliverables:**
+  - Live MCP verification over real stdio protocol (handshake `datalens 8.0.0`, tool discovery, all 8 tools + negative cases).
+  - OrbitIQ pgvector corpus indexed (29 chunks, `bge_small_384`); live hybrid retrieval verified for both datasets incl. dataset isolation.
+  - Runtime BM25 priming fix (`_prime_bm25` in `mcp_servers/context.py`) + `data/corpus/` added to backend image & `.dockerignore` negation — verified live (`chinook`: 43 chunks, `orbitiq`: 29 chunks, RRF-fused results).
+  - Fresh Stage-15 benchmarks under Stage-14 code (`llama3.2:latest`): Chinook 30q → **12/30 (40.0%)** end-to-end, 96.6% execution success; OrbitIQ 20q → **3/20 (15.0%)** end-to-end, 90.0% execution success.
+  - README rewrite, as-built `docs/ARCHITECTURE.md`, `docs/DEMO.md`, `docs/INTERVIEW.md`.
+- **Acceptance Criteria:** Measured (not assumed) verification of MCP, retrieval, and benchmarks; documentation reflects only verified behavior.

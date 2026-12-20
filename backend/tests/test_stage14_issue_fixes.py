@@ -523,6 +523,58 @@ class TestNestedAggregate:
         assert errors[0].severity == "error"
 
 
+# ── BM25 lexical priming for hybrid retrieval (Stage 15 gap fix) ─────────────
+
+
+class TestBM25Priming:
+    """_prime_bm25 loads the dataset corpus into the retriever's lexical
+    index so hybrid_pgvector_bge genuinely fuses BM25 + dense signals."""
+
+    def test_prime_populates_lexical_index(self):
+        from types import SimpleNamespace
+
+        from backend.src.mcp_servers.context import _prime_bm25
+        from backend.src.rag.bm25_retriever import BM25Retriever
+
+        retriever = SimpleNamespace(bm25=BM25Retriever([]))
+        _prime_bm25(retriever, "chinook")
+        assert len(retriever.bm25.chunks) == 43
+        assert retriever.bm25.chunk_ids()
+
+    def test_prime_populates_orbitiq_corpus(self):
+        from types import SimpleNamespace
+
+        from backend.src.mcp_servers.context import _prime_bm25
+        from backend.src.rag.bm25_retriever import BM25Retriever
+
+        retriever = SimpleNamespace(bm25=BM25Retriever([]))
+        _prime_bm25(retriever, "orbitiq")
+        assert len(retriever.bm25.chunks) == 29
+
+    def test_prime_without_bm25_is_noop(self):
+        from types import SimpleNamespace
+
+        from backend.src.mcp_servers.context import _prime_bm25
+
+        _prime_bm25(SimpleNamespace(bm25=None), "chinook")  # must not raise
+        _prime_bm25(SimpleNamespace(), "chinook")  # no attribute at all
+
+    def test_prime_corpus_failure_keeps_empty_index(self, monkeypatch):
+        from types import SimpleNamespace
+
+        from backend.src.mcp_servers.context import _prime_bm25
+        from backend.src.rag import corpus as corpus_mod
+        from backend.src.rag.bm25_retriever import BM25Retriever
+
+        def _boom(key):
+            raise FileNotFoundError("corpus missing")
+
+        monkeypatch.setattr(corpus_mod.Corpus, "load_dataset", staticmethod(_boom))
+        retriever = SimpleNamespace(bm25=BM25Retriever([]))
+        _prime_bm25(retriever, "chinook")  # must not raise
+        assert retriever.bm25.chunks == []
+
+
 # ── Validator: CASE WHEN is an expression, not a function call ────────────────
 
 

@@ -1,262 +1,168 @@
 # DataLens — Agentic Data Intelligence Platform
 
-**Category:** Agentic AI | Data Analytics | Text-to-SQL | Retrieval-Augmented Generation | Business Intelligence
+**Ask natural-language questions over relational databases and get verified SQL, results, charts, and evidence — safely.**
 
-> **Rebuild Notice:** This repository is undergoing an in-place transformation from the legacy **IntelliAsk** scientific QA codebase into **DataLens**. The documentation below describes the target DataLens architecture and phased roadmap. **Stages 1–13 are complete** (audit/backup, documentation, restructuring, Docker infrastructure, PostgreSQL + safe SQL engine, retrieval engineering, Text-to-SQL with semantic verification, MCP integration, LangGraph workflow/verifier loop, analytics/visualization specs, FastAPI REST + SSE streaming, the React analytics workspace, and multi-database OrbitIQ integration with CI and deployment verification).
+DataLens is a full-stack agentic analytics platform: a React workspace talks to a FastAPI backend that orchestrates a LangGraph workflow — question analysis → hybrid retrieval → SQL generation → AST validation → semantic verification → bounded self-correction → read-only execution → analytics & visualization. It runs against **two independent PostgreSQL databases** (a Chinook music store and an OrbitIQ space-mission dataset) with per-dataset isolation, an MCP tool server, and a reproducible evaluation harness.
 
----
-
-## Project Vision
-
-**DataLens** is an agentic data intelligence platform that enables users to ask natural-language questions over **structured relational databases** and **supporting business documents**.
-
-Rather than functioning as a simple chat wrapper or a standalone Text-to-SQL translator, DataLens combines:
-- **Natural-language-to-SQL generation** with strict read-only validation and execution.
-- **Hybrid Retrieval-Augmented Generation (RAG)** over database schemas, business glossaries, and supporting documents.
-- **Standardized tool access** via the official Model Context Protocol (MCP) Python SDK.
-- **Stateful multi-step agent orchestration** via LangGraph, including SQL verification and bounded self-correction loops.
-- **Automated analytical processing, Recharts visualizations, and evidence-backed summaries** delivered through a React web interface.
-
-The goal is to take a user from a business question to a **verified answer, query result, visualization, and traceable supporting evidence**.
+> **Demo:** *(recording in progress — see `docs/DEMO.md` for the script and checklist)*
 
 ---
 
-## Core Capabilities
+## Key Capabilities
 
-### A. Natural-Language Data Querying *(Partially Implemented — Stages 5, 7; Orchestration Planned — Stage 9)*
-Users will be able to ask analytical questions such as:
-- *Which product category generated the highest revenue?*
-- *What was the monthly sales trend?*
-- *Which customers have the highest lifetime value?*
-- *Which regions have declining performance?*
+- **Natural-language analytics** — "Which genre generated the most revenue?", "How did launch activity change by decade?" → verified SQL + results + chart + explanation.
+- **Two isolated datasets** — Chinook (music store, 11 tables) and OrbitIQ (space missions, 4 tables + derived MRI metrics) behind one UI with a dataset selector.
+- **Hybrid RAG** — PostgreSQL `pgvector` + `BAAI/bge-small-en-v1.5` dense retrieval fused with BM25 lexical search via Reciprocal Rank Fusion; per-dataset corpora with hard metadata filtering.
+- **Defense-in-depth SQL safety** — SQLGlot AST validation, read-only transactions, a SELECT-only `datalens_reader` role, row caps, statement timeouts, dangerous-function denylist, and re-validation after every LLM correction.
+- **Self-correcting generation** — bounded retry loop (≤3 attempts) fed sanitized diagnostics; semantic verifier catches ungrouped columns, grain-multiplying joins, missing ORDER BY, nested aggregates, and ranked-list subquery anti-patterns.
+- **Real-time UX** — SSE streaming of workflow stages, Recharts visualizations driven by a typed `ChartSpec`, KPI cards, verification warnings, query history.
+- **MCP server** — 8 typed tools (schema inspection, validated SQL execution, Text-to-SQL, knowledge search) over the official MCP Python SDK.
+- **Measurable quality** — 50-case Text-to-SQL benchmark suite (30 Chinook + 20 OrbitIQ) with materialized ground truth and published failure analysis.
 
-DataLens will translate natural-language questions into SQL, validate the generated SQL against read-only safety rules, execute approved queries against PostgreSQL, and explain the resulting data.
-
-### B. Agentic Workflow via LangGraph *(Implemented — Stage 9)*
-`backend/src/graph/workflow.py` orchestrates a stateful, bounded workflow on the official `langgraph` SDK (`langgraph>=1.2,<2.0`):
-
-`Question → Analysis → Retrieval → SQL Generation → SQL Validation → Semantic Verification → Bounded Correction → Read-only Execution → Structured Response`
-
-Key workflow guarantees:
-- **Validation Before Every Execution:** Every generated or LLM-repaired SQL query passes the focused `SQLValidator`, then the Stage 7 semantic verifier — failed verification routes back to correction or terminates; it can never reach the executor.
-- **Bounded Retries with Structured Feedback:** Retries are capped by `LLMSettings.max_attempts` (≤ 3); sanitized validation/semantic diagnostics feed the correction prompt.
-- **Single Execution Path:** Execution goes only through Stage 5 `execute_query` (AST re-validation, `READ ONLY` transaction, `datalens_reader` role, row cap, statement timeout).
-- **Evidence & Abstention:** Retrieved chunks are returned as untrusted evidence metadata (never injected as instructions); unsupported or ambiguous questions produce an explicit abstention without any LLM call.
-
-*Note: post-execution semantic result verification (empty-result handling) remains a documented limitation — execution success currently implies result acceptance.*
-
-### C. Retrieval-Augmented Generation *(Legacy Baseline Preserved; Modern Configurations Planned — Stage 6)*
-DataLens will support **three independently selectable retrieval configurations** for schema/knowledge retrieval and empirical benchmarking:
-
-| Configuration | Components | Status |
-|---|---|---|
-| **Configuration 1 — Legacy Baseline** | FAISS (`IndexFlatIP`) + `all-MiniLM-L6-v2` + BM25 (`rank-bm25`) + Reciprocal Rank Fusion (RRF) | **Implemented in legacy `src/`** (to be relocated to `backend/src/baseline/` in Stage 3; independent of PostgreSQL/`pgvector`) |
-| **Configuration 2 — Modern Vector Retrieval** | PostgreSQL 16 + `pgvector` + `BAAI/bge-small-en-v1.5` | **Implemented (Stage 6)** — `backend/src/rag/` |
-| **Configuration 3 — Modern Hybrid Retrieval** | PostgreSQL 16 + `pgvector` + `BAAI/bge-small-en-v1.5` + BM25 (`rank-bm25`) + Reciprocal Rank Fusion (RRF) | **Implemented (Stage 6)** — `backend/src/rag/` |
-
-**Why retain the legacy FAISS baseline?**
-
-Preserving the `FAISS + all-MiniLM-L6-v2` pipeline as a **standalone, PostgreSQL-independent** retrieval implementation provides a reproducible reference baseline for evaluating retrieval quality, latency, and grounding improvements in the modern `pgvector + BAAI/bge-small-en-v1.5` architecture.
-
-> [!IMPORTANT]
-> **Embedding Space Compatibility Warning:** Both `all-MiniLM-L6-v2` and `BAAI/bge-small-en-v1.5` produce 384-dimensional vectors, **but their embedding spaces are incompatible**. Their embeddings and vector indices must never be mixed, compared directly across vector stores, or reused interchangeably.
-
-### D. Modular LLM Flexibility *(Partially Implemented — Stage 7; Orchestration Planned — Stage 9)*
-DataLens will initially run local inference via **Ollama** behind a modular LLM provider interface (LangChain abstraction), allowing supported API-based models to be substituted later for comparative evaluation without hardcoding a single model provider across the codebase.
-
-### E. Standardized Tool Integration via MCP *(Implemented — Stage 8)*
-Using the **official MCP Python SDK v2** (`mcp>=2.2.0,<3.0.0`), DataLens exposes a single `datalens` MCP server (`backend/src/mcp_servers/`) over stdio and streamable-HTTP transports. Eight typed tools delegate to existing services without duplicating logic:
-
-| Tool | Backing service | Purpose |
-|---|---|---|
-| `db_health` | Stage 5 `probe_admin_connection` | Connectivity probe (no credentials) |
-| `list_tables` | Stage 5 `SchemaIntrospector` | Table catalog summary |
-| `get_table_schema` | Stage 5 introspected `TableSchema` | Columns, PKs, FKs per table |
-| `validate_sql` | Stage 5 `SQLValidator` | AST validation verdict; never executes |
-| `execute_readonly_sql` | Stage 5 `execute_query` | Safe read-only execution only |
-| `analyze_question` | Stage 7 Wave 1 analyzer | Schema-aware question understanding |
-| `generate_sql` | Stage 7 pipeline | SQL generation + bounded correction; never executes |
-| `search_knowledge` | Stage 6 `RetrieverService` | Hybrid/vector document retrieval with evidence metadata |
-
-The Stage 5 SQL security boundary is preserved end-to-end: execution flows only through the AST validator, `READ ONLY` transactions, the `datalens_reader` role, and row/timeout caps. The server degrades gracefully — tools return structured `ServiceUnavailable` errors when PostgreSQL, the Text-to-SQL pipeline, or the retriever is not configured. (Chart-specification tools remain scheduled for Stage 10.)
-
-**Stage 8 verification:** `backend/tests/test_mcp_servers.py` — 21 passed; Stage 5–7 + MCP regression suite — 342 passed, 1 skipped. Live MCP client handshake and live retrieval against `pgvector` remain unverified (all tests use injected mocks). A pre-existing collection issue in `backend/tests/test_app_hybrid_gate.py` (legacy `app` import, unrelated to Stage 8) is documented separately.
-
-### F. Analytics & Visualization *(Implemented — Stages 10, 12)*
-`backend/src/analytics/` provides deterministic post-execution analytics over verified SQL result sets:
-
-- **Result analytics:** column type inference (numeric/categorical/temporal/boolean/text), numeric statistics, KPI extraction for single-row aggregates, trend direction, distribution summaries, and empty/truncated handling.
-- **Result verification (warnings-only):** structural, column-relevance, top-N `ORDER BY`/`LIMIT`, aggregation-presence, `GROUP BY` grain, and truncation diagnostics — never blocks execution, never retries SQL.
-- **ChartSpec contract:** Pydantic v2 `ChartSpec` (bar, line, pie, donut, scatter, histogram, kpi, table) with rule-based deterministic selection, field validation, and safe table fallback. The Stage 12 React workspace renders these specs with Recharts — the frontend never guesses chart types.
-- **API:** `POST /api/datalens/query` returns status, SQL, rows, analytics, verification diagnostics, chart spec, and a deterministic answer summary. `POST /api/datalens/query/stream` (Stage 11) streams the same workflow over SSE with a sanitized 6-event contract (`query_started`, `stage`, `result_ready`, `completed`, `failed`, `heartbeat`), a UUID `request_id` on every event, ~15s heartbeats, a 300s overall timeout, and disconnect cancellation. TypeScript contracts live in `frontend/src/lib/datalens.ts`.
-- **Frontend:** `frontend/src/datalens/` implements the analytics workspace (`/datalens`) — Powder Blue on Pure Black theme (scoped tokens, legacy theme untouched), NL query composer with live SSE stage progress, SQL inspector, results table, Recharts visualizations driven by `ChartSpec`, KPI/trend cards, verification warnings, and local query history. The legacy IntelliAsk pages remain at `/`.
-
-### G. Evidence Grounding & Verification *(Partial Legacy Foundation; Full Verification Planned — Stages 5, 6, 9)*
-- **SQL Safety & Validation:** Only a single read-only SQL statement (`SELECT` or safe `WITH ... SELECT`) is permitted. Validation uses **SQL parsing / AST-based analysis** (never keyword checks alone) to reject data-modifying CTEs, DDL/DML (`INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `TRUNCATE`, `GRANT`, `COPY`), and multi-statement payloads. Execution is further bounded by PostgreSQL read-only database permissions, read-only transactions, configurable row limits, and statement timeouts. Every LLM-generated correction is re-validated before execution.
-- **Document Grounding:** Reusable citation formatting and evidence-sufficiency gating from the legacy codebase (`src/citation.py`) will be adapted to ground document-backed claims and abstain when evidence is insufficient.
-- **Limitations:** Automated verification reduces unsupported claims and SQL errors, but does not guarantee perfect accuracy or completely eliminate LLM hallucinations.
-
----
-
-## Architecture Overview *(Target Architecture — Planned)*
+## Architecture
 
 ```mermaid
 flowchart LR
-    User(["User"]) --> Frontend["React + TypeScript Frontend<br/>(Vite, Tailwind, Recharts, TanStack Query)"]
-    Frontend -->|REST + SSE| API["FastAPI Backend"]
-    API --> Graph["LangGraph Agent Orchestration"]
-
-    subgraph Tools_and_Data ["Tools, Retrieval & Storage"]
-        Graph --> MCP["MCP Tool Servers<br/>(Official MCP Python SDK)"]
-        Graph --> LLM["Modular LLM Interface<br/>(Ollama / External API)"]
-        MCP --> SQLTools["AST SQL Validation &<br/>Read-Only Execution"]
-        MCP --> ModernRAG["Modern RAG (Configs 2 & 3)<br/>(pgvector + BGE / BM25 + RRF)"]
-        MCP --> BaselineRAG["Legacy Baseline (Config 1)<br/>(Independent FAISS + MiniLM + BM25)"]
-        SQLTools --> PG[("PostgreSQL 16 + pgvector<br/>(Relational Data & Vectors)")]
-        ModernRAG --> PG
-        BaselineRAG --> FAISS[("Independent FAISS Index<br/>(No PostgreSQL Dependency)")]
-    end
-
-    Graph --> Verify["Result Verification &<br/>Evidence-Backed Response"]
-    Verify -->|Structured Results, Charts & Evidence| API
+    User(["User"]) --> FE["React + TypeScript<br/>Vite · Tailwind · Recharts"]
+    FE -->|"REST + SSE"| API["FastAPI"]
+    API --> LG["LangGraph Workflow<br/>analyze → retrieve → generate →<br/>validate → semantic_verify →<br/>correct ⇄ → execute → verify → chart"]
+    LG --> MCP["MCP Server (stdio)<br/>8 typed tools"]
+    LG --> LLM["Ollama<br/>llama3.2 / qwen2.5"]
+    LG --> PG[("PostgreSQL 16 + pgvector<br/>datalens · orbitiq")]
+    MCP --> PG
 ```
 
-For component-level design details, see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+Component details: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 
----
+## How DataLens Works
+
+1. **Analyze** — a deterministic, LLM-free analyzer scores tables/columns against the question, detects operations (aggregation, grouping, ordering, temporal series), and decides whether the question is supported. Ambiguous questions abstain before any LLM call.
+2. **Retrieve** — the dataset-scoped retriever runs dense (pgvector + BGE embeddings) and lexical (BM25) searches, fuses them with RRF, and returns evidence chunks tagged to the dataset.
+3. **Generate** — the LLM produces a single PostgreSQL `SELECT` from the schema context (high-confidence tables only).
+4. **Validate** — SQLGlot AST validation rejects non-SELECT statements, dangerous functions, unknown tables/columns, and unsafe patterns — never keyword matching.
+5. **Semantic verify** — question-scoped checks catch invalid GROUP BY usage, unnecessary grain-multiplying joins, missing ORDER BY, nested aggregates, and extreme-value subqueries that can't return ranked lists.
+6. **Correct (bounded)** — sanitized diagnostics feed back to the LLM, max 3 attempts; every retry re-validates.
+7. **Execute** — only through the safe executor: `READ ONLY` transaction, `datalens_reader` role, row cap, statement timeout.
+8. **Verify & visualize** — result diagnostics (warnings only), deterministic analytics, rule-based `ChartSpec` → Recharts/KPI cards, and a grounded answer summary.
+
+## Multi-Database Support
+
+| Dataset | Database | Domain | Tables |
+|---|---|---|---|
+| `chinook` (default) | `datalens` | Music store analytics | artist, album, track, genre, invoice, customer, … (11) |
+| `orbitiq` | `orbitiq` | Space mission intelligence | organizations, launch_sites, missions, organization_mri |
+
+Isolation is structural: separate databases, separate engine pools per `(role, DSN)`, per-dataset corpora and retrievers, and a `metadata.dataset` filter injected on every search. Unknown dataset → `400`; unconfigured → `503`.
+
+## Security Model
+
+- **AST validation, not keyword checks** — `backend/src/db/sql_validator.py` parses with SQLGlot and enforces a function allowlist/denylist (`pg_sleep`, `pg_read_file`, …), single-statement SELECT/WITH only, schema grounding.
+- **Read-only by role *and* transaction** — queries run as `datalens_reader` (SELECT-only grants) inside `READ ONLY` transactions with `statement_timeout`.
+- **Bounded results** — `SQL_MAX_RESULT_ROWS` cap with explicit `truncated` flag.
+- **Re-validation loop** — LLM corrections are re-validated before every execution attempt.
+- **Dataset routing** — the `database` parameter selects a per-dataset `PostgresConfig`; engines are pooled per DSN so datasets cannot share connections.
+- **No credential exposure** — env-only config, masked DSNs in logs, sanitized error messages, `.env` git-ignored.
+
+Full control-by-control references: [`docs/ARCHITECTURE.md` §11](docs/ARCHITECTURE.md).
 
 ## Technology Stack
 
 | Layer | Technology |
 |---|---|
-| Language | Python 3.11+ |
-| Backend | FastAPI |
-| Validation | Pydantic v2 |
-| Agent framework | LangChain + LangGraph |
-| Tool integration | Official MCP Python SDK |
-| Database | PostgreSQL 16 |
-| Vector database | pgvector |
-| Dense embeddings | `BAAI/bge-small-en-v1.5` |
-| Sparse retrieval | BM25 / `rank-bm25` |
-| Legacy retrieval | FAISS + `all-MiniLM-L6-v2` |
-| LLM runtime | Ollama initially |
-| Frontend | React + TypeScript |
-| Build tool | Vite |
-| Styling | Tailwind CSS |
-| Charts | Recharts |
-| Server state | TanStack Query |
-| Testing | pytest |
-| Infrastructure | Docker Compose |
-| CI | GitHub Actions |
+| Backend | Python 3.11, FastAPI, Pydantic v2, LangGraph |
+| LLM | Ollama (`llama3.2:latest` default; `qwen2.5:3b-instruct` for comparison runs) |
+| Database | PostgreSQL 16 + pgvector (HNSW) |
+| Embeddings | BAAI/bge-small-en-v1.5 (384-d); all-MiniLM-L6-v2 for the FAISS baseline |
+| Lexical search | rank-bm25 + Reciprocal Rank Fusion (k=60) |
+| Tool protocol | MCP Python SDK (`mcp>=2.2,<3`) — stdio transport, 8 tools |
+| Frontend | React 18, TypeScript, Vite, Tailwind CSS, Recharts, TanStack Query |
+| Testing | pytest (backend), node:test (frontend) |
+| Infra | Docker Compose, GitHub Actions CI |
 
----
+## Benchmark Results
 
-## Repository Structure *(Stage 3 Complete)*
+Text-to-SQL benchmark: 50 questions (30 Chinook + 20 OrbitIQ) with materialized ground truth, run end-to-end through the live pipeline against local Ollama.
 
-> [!NOTE]
-> Stage 3 restructuring is complete: reusable backend code and tests live under `backend/`, `db/init/` is initialized, and the legacy `FAISS + all-MiniLM-L6-v2` baseline is preserved under `backend/src/baseline/`. Stages 4–8 are now implemented (`db/`, `backend/src/rag/`, `backend/src/agents/`, `backend/src/mcp_servers/`, `docker-compose.yml`, `evaluation/`); remaining features for Stages 9–13 (`graph/` workflows, chart specs, SSE endpoints, frontend, OrbitIQ) are scheduled for their respective stages.
+| Run | Model | End-to-end success | Execution success (validated SQL) | Avg latency |
+|---|---|---|---|---|
+| Chinook — Stage 15 (current) | llama3.2:latest | **12/30 (40%)** | 96.6% | ~47 s |
+| Chinook — Stage 13 | llama3.2:latest | 9/30 (30%) | 95.8% | ~64 s |
+| Chinook — Stage 13 controlled | qwen2.5:3b-instruct | 16/30 (53%) | 100% | ~45 s |
+| OrbitIQ — Stage 15 (current) | llama3.2:latest | **3/20 (15%)** | 90.0% | ~60 s |
+| OrbitIQ — Stage 13 | llama3.2:latest | 3/20 (15%) | 81.8% | ~53 s |
 
-```text
-DataLens/
-├── backend/
-│   ├── src/
-│   │   ├── api/
-│   │   ├── agents/
-│   │   ├── graph/
-│   │   ├── rag/
-│   │   ├── db/
-│   │   ├── mcp_servers/
-│   │   └── baseline/
-│   └── tests/
-├── frontend/
-│   └── src/
-├── db/
-│   └── init/
-├── evaluation/
-├── docs/
-├── docker-compose.yml
-├── .env.example
-├── .gitignore
-└── README.md
-```
+Takeaway: pipeline mechanics (routing, validation, execution, isolation) are verified independently of model quality — generation success improved from 80% → 96% after the Stage 14 fixes, and a stronger local model roughly doubles end-to-end accuracy. Full methodology, per-category breakdowns, and failure analysis: [`docs/EVALUATION.md`](docs/EVALUATION.md).
 
----
+## Installation & Setup
 
-## Datasets
+Prerequisites: Docker + Docker Compose, Python 3.11+, Node.js 20+, [Ollama](https://ollama.com) with `llama3.2` pulled.
 
-- **Initial Structured Dataset — Chinook *(Completed — Stage 5)*:** DataLens uses the Chinook relational database (customers, invoices, invoice lines, tracks, albums, artists, genres, media types, playlists, and employees) for schema introspection, safe SQL execution, and Text-to-SQL benchmarking.
-- **Second Structured Dataset — OrbitIQ *(Completed — Stage 13)*:** OrbitIQ is integrated as an independent second database (`orbitiq`) in the same PostgreSQL cluster — 56 organizations, 137 launch sites, and 4,323 real space-mission records (1957–2020) with a derived per-organization Mission Reliability Index (MRI) table. It validates schema generalization and multi-domain analytical workflows through a fully isolated configuration, corpus, retriever, and pipeline context.
-
-### Multi-Database Operation *(Stage 13)*
-
-DataLens runs **two independent analytical domains** in one deployment:
-
-| Dataset key | Database | Domain | Tables |
-|---|---|---|---|
-| `chinook` (default) | `datalens` | Music store analytics | 11 Chinook tables |
-| `orbitiq` | `orbitiq` | Space mission intelligence | organizations, launch_sites, missions, organization_mri |
-
-- **Configuration:** per-dataset env vars — `CHINOOK_ADMIN_URL`/`CHINOOK_READER_URL` and `ORBITIQ_ADMIN_URL`/`ORBITIQ_READER_URL`, with `{PREFIX}_POSTGRES_*` component-var fallbacks and legacy unprefixed vars for Chinook backward compatibility (`backend/src/db/config.py`).
-- **Engine isolation:** SQLAlchemy engines are pooled per `(role, DSN)` — an OrbitIQ config can never reuse the Chinook engine (`backend/src/db/engine.py`).
-- **Routing:** `POST /api/datalens/query`, `POST /api/datalens/query/stream`, `GET /api/db/health|schema|query` accept an optional `database` field/param (default `chinook`); unknown identifiers return `400 UnknownDatabase`, unconfigured databases return `503`.
-- **Retrieval isolation:** each dataset has its own corpus under `data/corpus/<dataset>/` and its own retriever; chunks are tagged `metadata.dataset` and `DatasetScopedRetriever` injects a hard `dataset` metadata filter so Chinook and OrbitIQ documents can never cross-contaminate.
-- **Frontend:** the DataLens workspace includes a dataset selector (Chinook default); the selection is sent on every REST/SSE request, survives retry/question-edit, and is shown in query history and results.
-
----
-
-## Evaluation Strategy *(Planned — Stages 6, 7, 13)*
-
-DataLens will evaluate both retrieval and Text-to-SQL quality systematically:
-
-- **30-Question Text-to-SQL Benchmark:** Measuring SQL execution correctness (valid, error-free read-only execution) and result-set correctness against gold reference queries.
-- **Retrieval Benchmark Across Configurations 1, 2, and 3:** Measuring `Recall@k`, `Precision@k`, Mean Reciprocal Rank (`MRR`), `nDCG@k`, and query latency.
-- **Error & Failure Analysis:** Categorizing schema-linking errors, SQL syntax/logic failures, retrieval misses, and abstention behavior.
-
-| Benchmark Suite | Status | Key Metrics |
-|---|---|---|
-| Retrieval Comparison (Config 1 vs 2 vs 3) | `[Completed — Stage 6]` | Recall@k, Precision@k, MRR, nDCG@k, Latency |
-| 30-Question Text-to-SQL (Chinook) | `[Completed — Stage 7]` | Execution Correctness, Result-Set Correctness |
-| 20-Question Text-to-SQL (OrbitIQ) | `[Completed — Stage 13]` | Execution Correctness, Result-Set Correctness |
-| Final Comparative Evaluation | `[See docs/EVALUATION.md]` | Task Success Rate, SQL Verification Recovery, Latency, Failure Categories |
-
----
-
-## Preliminary Setup Guidance
-
-> [!IMPORTANT]
-> **Setup instructions will be finalised as the corresponding infrastructure and application stages are implemented.**
-
-Planned prerequisites for the full DataLens stack:
-- **Python:** 3.11+
-- **Node.js:** 20+ (with `npm`) for the React/TypeScript frontend
-- **Docker & Docker Compose:** For PostgreSQL 16 + `pgvector` and service orchestration (planned Stage 4)
-- **Ollama:** Local LLM runtime running on `http://localhost:11434`
-
-Planned example workflow (available once Stages 3–5 are implemented):
 ```bash
-# Planned example — not yet active in the current repository layout
-docker compose up -d postgres
-ollama pull llama3.2:1b
+# 1. Configure environment
+cp .env.example .env          # set POSTGRES_* / *_READER_* passwords, OLLAMA_URL
+
+# 2. Start the stack (Postgres+pgvector, backend, frontend, one-shot loaders)
+docker compose up -d --build
+
+# 3. Wait for health, then open the app
+docker compose ps            # all services healthy
+# Frontend: http://localhost:5173/datalens   (DataLens workspace)
+# Backend:  http://localhost:8001/docs       (Swagger UI)
 ```
 
----
+The compose stack auto-loads Chinook (`datalens` DB) and OrbitIQ (`orbitiq` DB) on fresh volumes, enables pgvector, applies `rag_chunks`, and creates the read-only `datalens_reader` role. To index retrieval corpora into pgvector, run the Stage 6 indexer (`backend/src/rag/indexer.py`) per dataset — see `evaluation/run_pgvector_benchmark.py` for a reference invocation.
 
-## Project Roadmap (13 Stages)
+## Example Questions
 
-| Stage | Title | Status |
-|---|---|---|
-| 1 | Git safeguards, backups and repository audit | Completed |
-| 2 | README and project documentation | Completed (`c77316f`) |
-| 3 | Repository restructuring | Completed |
-| 4 | Docker infrastructure | Completed |
-| 5 | PostgreSQL and safe SQL tools | Completed (Waves 1–5) |
-| 6 | Retrieval engineering | Completed |
-| 7 | Text-to-SQL and 30-question benchmark | Completed (Waves 1–7.1) |
-| 8 | MCP integration | Completed |
-| 9 | LangGraph workflow and verifier loop | Completed |
-| 10 | Analytics and visualisation | Completed |
-| 11 | FastAPI endpoints and SSE | Completed |
-| 12 | React frontend | Completed |
-| 13 | OrbitIQ integration, final evaluation, CI and deployment | Completed |
+**Chinook**
+- `List the longest tracks` → `SELECT name, milliseconds FROM track ORDER BY milliseconds DESC LIMIT 10`
+- `Show total revenue by country` → `GROUP BY billingcountry, SUM(total)`
+- `Which genre has the most tracks?`
 
-Detailed deliverables and acceptance criteria for every stage are tracked in [`docs/ROADMAP.md`](docs/ROADMAP.md).
+**OrbitIQ**
+- `How many missions are recorded?` → `SELECT COUNT(*) FROM missions` (4,323)
+- `How did launch activity change by decade?` → `GROUP BY launch_decade ORDER BY launch_decade` — 1950s→2020s, chronological
+- `Which organization has the highest MRI?` → RVSN USSR, 0.9136
+- `Which organization has launched the most missions?` → RVSN USSR, 1,777
+
+## Testing
+
+```bash
+# Backend (1,146 tests; test_app_hybrid_gate.py excluded — pre-existing
+# collection error documented in docs/EVALUATION.md §6)
+TESTING=true pytest backend/tests --ignore backend/tests/test_app_hybrid_gate.py
+
+# Frontend
+cd frontend
+npx tsc -b && npx oxlint && npm test && npm run build
+
+# Offline dataset validation (no DB/LLM needed)
+python evaluation/run_text_to_sql_benchmark.py --validate-only
+python evaluation/run_text_to_sql_benchmark.py --dataset evaluation/datasets/orbitiq_benchmark.json --validate-only
+```
+
+## Documentation
+
+| Doc | Contents |
+|---|---|
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | As-built component map, query flow, retrieval, MCP, security controls |
+| [`docs/EVALUATION.md`](docs/EVALUATION.md) | Benchmark methodology, measured results, failure analysis |
+| [`docs/ROADMAP.md`](docs/ROADMAP.md) | Stage-by-stage delivery history |
+| [`docs/DEMO.md`](docs/DEMO.md) | 60–90 s demo script + recording checklist |
+| [`docs/INTERVIEW.md`](docs/INTERVIEW.md) | Technical interview preparation grounded in the code |
+
+## Limitations
+
+- **Model-bounded accuracy** — local 3B-class models achieve 15–53% end-to-end on the benchmarks; pipeline safety/validation rates are much higher. A stronger model is the single biggest lever.
+- **MCP transport is stdio only** — no HTTP transport; MCP tools serve the default (Chinook) dataset context.
+- **Retrieval is evidence-only** — chunks are displayed as provenance, not fed into SQL generation.
+- **No pinned LLM seed** — benchmark runs exhibit a few cases of run-to-run churn.
+- **Single-node deployment** — Docker Compose dev topology; no horizontal scaling, auth, or multi-tenancy.
+
+## Future Improvements
+
+- Stronger/pluggable LLM provider (the `agents/llm` interface already abstracts Ollama).
+- Retrieval-grounded SQL generation (inject top-k schema/example chunks into the prompt).
+- MCP streamable-HTTP transport + per-dataset MCP contexts.
+- Query-result caching and async benchmark scheduling.
+- Expanded benchmark: more datasets, SQL-equivalence metrics beyond strict comparison.

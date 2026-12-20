@@ -14,6 +14,7 @@ inject mocks instead.
 
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -35,6 +36,32 @@ from backend.src.rag.scoped_retriever import DatasetScopedRetriever
 
 #: Default retrieval strategy for the search_knowledge tool.
 DEFAULT_RETRIEVAL_STRATEGY = RetrievalStrategy.HYBRID_PGVECTOR_BGE
+
+logger = logging.getLogger(__name__)
+
+
+def _prime_bm25(retriever: RetrieverService, dataset_key: str) -> None:
+    """
+    Load the dataset corpus into the retriever's lexical (BM25) index.
+
+    `build_retriever` attaches an empty BM25Retriever for hybrid strategies —
+    without this step the lexical side of RRF fusion silently contributes
+    nothing and "hybrid" degrades to vector-only. Failure is non-fatal: the
+    dense pgvector path still works with an empty lexical index.
+    """
+    bm25 = getattr(retriever, "bm25", None)
+    if bm25 is None:
+        return
+    try:
+        from backend.src.rag.corpus import Corpus
+
+        bm25.replace_corpus(Corpus.load_dataset(dataset_key).chunks)
+    except Exception as exc:
+        logger.warning(
+            "BM25 corpus load failed for dataset '%s': %s",
+            dataset_key,
+            type(exc).__name__,
+        )
 
 
 @dataclass
@@ -158,6 +185,7 @@ async def build_dataset_context(
     )
     retriever = await _build_retriever_for(cfg, strategy_name)
     if retriever is not None:
+        _prime_bm25(retriever, profile.key)
         retriever = DatasetScopedRetriever(retriever, profile.key)
 
     from backend.src.datasets import profile_corpus_dir

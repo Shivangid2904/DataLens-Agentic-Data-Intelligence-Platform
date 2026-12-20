@@ -79,6 +79,9 @@ COPY pyproject.toml ./
 # compose service to populate the orbitiq database on fresh volumes.
 COPY scripts/ ./scripts/
 COPY data/orbitiq/ ./data/orbitiq/
+# Retrieval corpus (schema docs, glossary, NL→SQL examples) — required at
+# runtime to prime each dataset's BM25 lexical index for hybrid RAG.
+COPY data/corpus/ ./data/corpus/
 
 # ── 6. Data directory ─────────────────────────────────────────────────────────
 # Create the default SQLite data directory and hand it to the app user.
