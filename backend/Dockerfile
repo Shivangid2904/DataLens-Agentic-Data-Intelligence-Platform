@@ -75,6 +75,11 @@ RUN pip install --no-cache-dir \
 COPY backend/ ./backend/
 COPY pyproject.toml ./
 
+# Stage 13: OrbitIQ loader + source CSV — needed by the orbitiq-loader
+# compose service to populate the orbitiq database on fresh volumes.
+COPY scripts/ ./scripts/
+COPY data/orbitiq/ ./data/orbitiq/
+
 # ── 6. Data directory ─────────────────────────────────────────────────────────
 # Create the default SQLite data directory and hand it to the app user.
 # PAPERS_DB_PATH defaults to "data/papers.db" (relative to WORKDIR /app).

@@ -134,12 +134,19 @@ export function useDatalensQuery() {
   )
 
   const run = useCallback(
-    (question: string, conversationContext?: string) => {
+    (
+      question: string,
+      conversationContext?: string,
+      database?: string | null,
+    ) => {
       abortRef.current?.abort()
       sawEventRef.current = false
       const req = {
         question,
         conversation_context: conversationContext ?? null,
+        // Stage 13 — dataset selection; omitted values default to Chinook
+        // server-side, preserving the Stage 10/11 request contract.
+        database: database ?? null,
       }
       const controller = streamDatalensQuery(req, {
         onEvent: (event: DataLensSSEEvent) => {

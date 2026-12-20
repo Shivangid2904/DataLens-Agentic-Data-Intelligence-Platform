@@ -2,7 +2,7 @@
 
 **Category:** Agentic AI | Data Analytics | Text-to-SQL | Retrieval-Augmented Generation | Business Intelligence
 
-> **Rebuild Notice:** This repository is undergoing an in-place transformation from the legacy **IntelliAsk** scientific QA codebase into **DataLens**. The documentation below describes the target DataLens architecture and phased roadmap. **Stages 1–12 are complete** (audit/backup, documentation, restructuring, Docker infrastructure, PostgreSQL + safe SQL engine, retrieval engineering, Text-to-SQL with semantic verification, MCP integration, LangGraph workflow/verifier loop, analytics/visualization specs, FastAPI REST + SSE streaming, and the React analytics workspace); **Stage 13 is planned** (OrbitIQ + final evaluation).
+> **Rebuild Notice:** This repository is undergoing an in-place transformation from the legacy **IntelliAsk** scientific QA codebase into **DataLens**. The documentation below describes the target DataLens architecture and phased roadmap. **Stages 1–13 are complete** (audit/backup, documentation, restructuring, Docker infrastructure, PostgreSQL + safe SQL engine, retrieval engineering, Text-to-SQL with semantic verification, MCP integration, LangGraph workflow/verifier loop, analytics/visualization specs, FastAPI REST + SSE streaming, the React analytics workspace, and multi-database OrbitIQ integration with CI and deployment verification).
 
 ---
 
@@ -184,8 +184,23 @@ DataLens/
 
 ## Datasets
 
-- **Initial Structured Dataset — Chinook *(Completed — Stage 5)*:** DataLens uses the Chinook relational database (customers, invoices, invoice lines, tracks, albums, artists, genres, media types, playlists, and employees) for schema introspection, safe SQL execution, and upcoming Text-to-SQL benchmarking.
-- **Second Structured Dataset — OrbitIQ *(Planned — Stage 13)*:** OrbitIQ will be introduced in the final stage as a second database to validate schema generalization and multi-domain analytical workflows. OrbitIQ integration does not yet exist.
+- **Initial Structured Dataset — Chinook *(Completed — Stage 5)*:** DataLens uses the Chinook relational database (customers, invoices, invoice lines, tracks, albums, artists, genres, media types, playlists, and employees) for schema introspection, safe SQL execution, and Text-to-SQL benchmarking.
+- **Second Structured Dataset — OrbitIQ *(Completed — Stage 13)*:** OrbitIQ is integrated as an independent second database (`orbitiq`) in the same PostgreSQL cluster — 56 organizations, 137 launch sites, and 4,323 real space-mission records (1957–2020) with a derived per-organization Mission Reliability Index (MRI) table. It validates schema generalization and multi-domain analytical workflows through a fully isolated configuration, corpus, retriever, and pipeline context.
+
+### Multi-Database Operation *(Stage 13)*
+
+DataLens runs **two independent analytical domains** in one deployment:
+
+| Dataset key | Database | Domain | Tables |
+|---|---|---|---|
+| `chinook` (default) | `datalens` | Music store analytics | 11 Chinook tables |
+| `orbitiq` | `orbitiq` | Space mission intelligence | organizations, launch_sites, missions, organization_mri |
+
+- **Configuration:** per-dataset env vars — `CHINOOK_ADMIN_URL`/`CHINOOK_READER_URL` and `ORBITIQ_ADMIN_URL`/`ORBITIQ_READER_URL`, with `{PREFIX}_POSTGRES_*` component-var fallbacks and legacy unprefixed vars for Chinook backward compatibility (`backend/src/db/config.py`).
+- **Engine isolation:** SQLAlchemy engines are pooled per `(role, DSN)` — an OrbitIQ config can never reuse the Chinook engine (`backend/src/db/engine.py`).
+- **Routing:** `POST /api/datalens/query`, `POST /api/datalens/query/stream`, `GET /api/db/health|schema|query` accept an optional `database` field/param (default `chinook`); unknown identifiers return `400 UnknownDatabase`, unconfigured databases return `503`.
+- **Retrieval isolation:** each dataset has its own corpus under `data/corpus/<dataset>/` and its own retriever; chunks are tagged `metadata.dataset` and `DatasetScopedRetriever` injects a hard `dataset` metadata filter so Chinook and OrbitIQ documents can never cross-contaminate.
+- **Frontend:** the DataLens workspace includes a dataset selector (Chinook default); the selection is sent on every REST/SSE request, survives retry/question-edit, and is shown in query history and results.
 
 ---
 
@@ -201,7 +216,8 @@ DataLens will evaluate both retrieval and Text-to-SQL quality systematically:
 |---|---|---|
 | Retrieval Comparison (Config 1 vs 2 vs 3) | `[Completed — Stage 6]` | Recall@k, Precision@k, MRR, nDCG@k, Latency |
 | 30-Question Text-to-SQL (Chinook) | `[Completed — Stage 7]` | Execution Correctness, Result-Set Correctness |
-| End-to-End Agent & OrbitIQ Evaluation | `[Pending Run — Stage 13]` | Task Success Rate, SQL Verification Recovery |
+| 20-Question Text-to-SQL (OrbitIQ) | `[Completed — Stage 13]` | Execution Correctness, Result-Set Correctness |
+| Final Comparative Evaluation | `[See docs/EVALUATION.md]` | Task Success Rate, SQL Verification Recovery, Latency, Failure Categories |
 
 ---
 
@@ -241,6 +257,6 @@ ollama pull llama3.2:1b
 | 10 | Analytics and visualisation | Completed |
 | 11 | FastAPI endpoints and SSE | Completed |
 | 12 | React frontend | Completed |
-| 13 | OrbitIQ integration, final evaluation, CI and deployment | Planned |
+| 13 | OrbitIQ integration, final evaluation, CI and deployment | Completed |
 
 Detailed deliverables and acceptance criteria for every stage are tracked in [`docs/ROADMAP.md`](docs/ROADMAP.md).

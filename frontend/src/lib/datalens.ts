@@ -2,16 +2,46 @@
 // Mirrors backend/src/api/datalens_router.py and backend/src/analytics/*.
 // Consumed by Stage 12 UI components; no runtime logic here.
 
+// ── Datasets (Stage 13) ─────────────────────────────────────────────────────
+
+/** Canonical dataset identifiers accepted by the backend. */
+export type DatasetId = 'chinook' | 'orbitiq'
+
+export const DEFAULT_DATASET: DatasetId = 'chinook'
+
+export interface DatasetInfo {
+  id: DatasetId
+  name: string
+  description: string
+}
+
+export const DATASETS: DatasetInfo[] = [
+  {
+    id: 'chinook',
+    name: 'Chinook',
+    description: 'Music store analytics — artists, albums, tracks, invoices.',
+  },
+  {
+    id: 'orbitiq',
+    name: 'OrbitIQ',
+    description: 'Space mission intelligence — organizations, launch sites, missions.',
+  },
+]
+
 // ── REST response (POST /api/datalens/query) ────────────────────────────────
 
 export interface DataLensQueryRequest {
   question: string
   conversation_context?: string | null
+  /** Stage 13 — target dataset. Defaults to 'chinook' server-side. */
+  database?: DatasetId | string | null
 }
 
 export interface DataLensQueryResponse {
   status: string
   question: string
+  /** Stage 13 — dataset the query ran against (backend always sets this). */
+  database?: string
   generated_sql?: string | null
   explanation?: string | null
   attempts?: number
@@ -155,6 +185,8 @@ export interface SSEEnvelope<T = unknown> {
 
 export interface QueryStartedPayload {
   question_len: number
+  /** Stage 13 — dataset the stream is executing against. */
+  database?: string
 }
 
 export interface StagePayload {

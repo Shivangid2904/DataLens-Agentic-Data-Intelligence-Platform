@@ -6,6 +6,8 @@ import type { ChartType } from '../lib/datalens'
 export interface QueryRecord {
   id: string
   question: string
+  /** Stage 13 — dataset the query ran against ('chinook' for legacy records). */
+  database?: string
   status: string
   rowCount: number
   chartType: ChartType | string | null

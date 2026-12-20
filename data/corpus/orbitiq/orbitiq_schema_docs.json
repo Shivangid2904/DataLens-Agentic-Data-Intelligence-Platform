@@ -1,0 +1,256 @@
+{
+  "database": "orbitiq",
+  "tables": [
+    {
+      "table_name": "organizations",
+      "description": "Space launch organizations/agencies that have conducted orbital or sub-orbital launches (e.g. SpaceX, NASA, ISRO, CASC). One row per organization.",
+      "columns": [
+        {
+          "name": "organization_id",
+          "data_type": "integer",
+          "nullable": false,
+          "description": "Surrogate primary key.",
+          "is_primary_key": true
+        },
+        {
+          "name": "name",
+          "data_type": "character varying(255)",
+          "nullable": false,
+          "description": "Organization or agency name (e.g. 'SpaceX', 'NASA', 'ISRO')."
+        }
+      ],
+      "primary_keys": ["organization_id"],
+      "foreign_keys": [],
+      "join_paths": [
+        "organizations.organization_id = missions.organization_id — missions flown by an organization",
+        "organizations.organization_id = organization_mri.organization_id — reliability metrics per organization"
+      ]
+    },
+    {
+      "table_name": "launch_sites",
+      "description": "Launch locations/pads where missions originated. Identified by site name and country.",
+      "columns": [
+        {
+          "name": "launch_site_id",
+          "data_type": "integer",
+          "nullable": false,
+          "description": "Surrogate primary key.",
+          "is_primary_key": true
+        },
+        {
+          "name": "name",
+          "data_type": "character varying(500)",
+          "nullable": false,
+          "description": "Launch site or pad name (e.g. 'LC-39A, Kennedy Space Center, Florida, USA')."
+        },
+        {
+          "name": "country",
+          "data_type": "character varying(100)",
+          "nullable": false,
+          "description": "Country the launch site is located in (e.g. 'USA', 'China', 'Russia')."
+        }
+      ],
+      "primary_keys": ["launch_site_id"],
+      "foreign_keys": [],
+      "join_paths": [
+        "launch_sites.launch_site_id = missions.launch_site_id — missions launched from a site"
+      ]
+    },
+    {
+      "table_name": "missions",
+      "description": "Fact table: one row per launch/mission attempt (4,323 records, 1957–2020). Each mission belongs to exactly one organization and one launch site.",
+      "columns": [
+        {
+          "name": "mission_id",
+          "data_type": "integer",
+          "nullable": false,
+          "description": "Surrogate primary key.",
+          "is_primary_key": true
+        },
+        {
+          "name": "organization_id",
+          "data_type": "integer",
+          "nullable": false,
+          "description": "FK to organizations — the organization that conducted the launch.",
+          "is_primary_key": false
+        },
+        {
+          "name": "launch_site_id",
+          "data_type": "integer",
+          "nullable": false,
+          "description": "FK to launch_sites — where the launch originated.",
+          "is_primary_key": false
+        },
+        {
+          "name": "rocket_model",
+          "data_type": "character varying(255)",
+          "nullable": true,
+          "description": "Rocket model used (e.g. 'Falcon 9 Block 5', 'Long March 2D')."
+        },
+        {
+          "name": "rocket_status",
+          "data_type": "character varying(50)",
+          "nullable": true,
+          "description": "Operational status of the rocket model ('Active', 'Retired', etc.)."
+        },
+        {
+          "name": "payload_name",
+          "data_type": "character varying(500)",
+          "nullable": true,
+          "description": "Payload carried by the mission (satellites, probes, crews, etc.)."
+        },
+        {
+          "name": "mission_status",
+          "data_type": "character varying(50)",
+          "nullable": false,
+          "description": "Outcome category: 'Success', 'Failure', 'Partial Failure', or 'Prelaunch Failure'."
+        },
+        {
+          "name": "is_success",
+          "data_type": "smallint",
+          "nullable": false,
+          "description": "Binary success flag: 1 = Success, 0 = any failure outcome. CHECK constraint restricts to 0/1."
+        },
+        {
+          "name": "cost_usd_millions",
+          "data_type": "numeric(12,2)",
+          "nullable": true,
+          "description": "Estimated mission cost in millions of USD. Sparse — many missions have no recorded cost."
+        },
+        {
+          "name": "launch_datetime",
+          "data_type": "timestamp with time zone",
+          "nullable": false,
+          "description": "Exact launch date/time (UTC)."
+        },
+        {
+          "name": "launch_year",
+          "data_type": "integer",
+          "nullable": false,
+          "description": "Launch year extracted from launch_datetime — preferred for year filtering/grouping."
+        },
+        {
+          "name": "launch_month",
+          "data_type": "integer",
+          "nullable": false,
+          "description": "Launch month (1–12) extracted from launch_datetime."
+        },
+        {
+          "name": "launch_decade",
+          "data_type": "character varying(10)",
+          "nullable": false,
+          "description": "Launch decade label (e.g. '2020s', '2010s') — preferred for decade grouping."
+        }
+      ],
+      "primary_keys": ["mission_id"],
+      "foreign_keys": [
+        {
+          "column": "organization_id",
+          "referenced_table": "organizations",
+          "referenced_column": "organization_id"
+        },
+        {
+          "column": "launch_site_id",
+          "referenced_table": "launch_sites",
+          "referenced_column": "launch_site_id"
+        }
+      ],
+      "join_paths": [
+        "missions.organization_id = organizations.organization_id — organization name per mission",
+        "missions.launch_site_id = launch_sites.launch_site_id — site name/country per mission",
+        "missions.organization_id = organization_mri.organization_id — join reliability metrics onto missions"
+      ]
+    },
+    {
+      "table_name": "organization_mri",
+      "description": "Derived per-organization Mission Reliability Index (MRI). One row per organization, precomputed by the data loader. See glossary term 'Mission Reliability Index' for the formula.",
+      "columns": [
+        {
+          "name": "organization_id",
+          "data_type": "integer",
+          "nullable": false,
+          "description": "FK to organizations; also the primary key (one MRI row per organization).",
+          "is_primary_key": true
+        },
+        {
+          "name": "organization_name",
+          "data_type": "character varying(255)",
+          "nullable": false,
+          "description": "Denormalized organization name for convenience."
+        },
+        {
+          "name": "total_launches",
+          "data_type": "integer",
+          "nullable": false,
+          "description": "Total missions flown by the organization."
+        },
+        {
+          "name": "successful_launches",
+          "data_type": "integer",
+          "nullable": false,
+          "description": "Missions with is_success = 1."
+        },
+        {
+          "name": "failed_launches",
+          "data_type": "integer",
+          "nullable": false,
+          "description": "Missions with is_success = 0."
+        },
+        {
+          "name": "success_rate",
+          "data_type": "numeric(7,4)",
+          "nullable": false,
+          "description": "successful_launches / total_launches (0–1)."
+        },
+        {
+          "name": "launch_volume_score",
+          "data_type": "numeric(7,4)",
+          "nullable": false,
+          "description": "Provisional: total_launches / max(total_launches across orgs) (0–1)."
+        },
+        {
+          "name": "longevity_score",
+          "data_type": "numeric(7,4)",
+          "nullable": false,
+          "description": "Provisional: operational_years / max(operational_years) (0–1)."
+        },
+        {
+          "name": "operational_years",
+          "data_type": "integer",
+          "nullable": false,
+          "description": "last_launch_year - first_launch_year + 1."
+        },
+        {
+          "name": "first_launch_year",
+          "data_type": "integer",
+          "nullable": false,
+          "description": "Year of the organization's first recorded mission."
+        },
+        {
+          "name": "last_launch_year",
+          "data_type": "integer",
+          "nullable": false,
+          "description": "Year of the organization's most recent recorded mission."
+        },
+        {
+          "name": "mri",
+          "data_type": "numeric(7,4)",
+          "nullable": false,
+          "description": "Mission Reliability Index, 0–1 scale (higher = more reliable overall)."
+        }
+      ],
+      "primary_keys": ["organization_id"],
+      "foreign_keys": [
+        {
+          "column": "organization_id",
+          "referenced_table": "organizations",
+          "referenced_column": "organization_id"
+        }
+      ],
+      "join_paths": [
+        "organization_mri.organization_id = organizations.organization_id — full organization details",
+        "organization_mri.organization_id = missions.organization_id — missions behind each MRI"
+      ]
+    }
+  ]
+}

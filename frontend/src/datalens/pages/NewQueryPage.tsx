@@ -3,20 +3,33 @@ import { useNavigate } from 'react-router-dom'
 import { ArrowRight, Sparkles } from 'lucide-react'
 import { DL_ROUTES } from '../routes'
 import { QUERY_EXAMPLES } from '../constants'
+import DatasetSelect from '../components/DatasetSelect'
+import { getDataset, setDataset } from '../datasetStore'
+import { DATASETS, type DatasetId } from '../../lib/datalens'
 
 /**
- * New Query — focused entry point. Collects the question and hands off to
- * the Workspace, which executes it and shows workflow/results.
+ * New Query — focused entry point. Collects the dataset + question and hands
+ * off to the Workspace, which executes it and shows workflow/results.
  */
 export default function NewQueryPage() {
   const [question, setQuestion] = useState('')
+  const [dataset, setDatasetState] = useState<DatasetId>(() => getDataset())
   const navigate = useNavigate()
+
+  const selectDataset = (id: DatasetId) => {
+    setDatasetState(id)
+    setDataset(id)
+  }
 
   const submit = (q?: string) => {
     const text = (q ?? question).trim()
     if (!text) return
-    navigate(DL_ROUTES.workspace, { state: { autostart: text } })
+    navigate(DL_ROUTES.workspace, {
+      state: { autostart: text, database: dataset },
+    })
   }
+
+  const datasetInfo = DATASETS.find((d) => d.id === dataset)
 
   return (
     <div className="max-w-[760px] mx-auto px-5 py-10 md:py-16">
@@ -42,15 +55,27 @@ export default function NewQueryPage() {
       </div>
 
       <div className="dl-card p-5">
-        <label htmlFor="dl-new-question" className="dl-label block mb-2">
-          Your question
-        </label>
+        <div className="flex items-center justify-between mb-2">
+          <label htmlFor="dl-new-question" className="dl-label">
+            Your question
+          </label>
+          <DatasetSelect value={dataset} onChange={selectDataset} />
+        </div>
+        {datasetInfo && (
+          <p className="text-[0.75rem] mb-2" style={{ color: 'var(--dl-text-muted)' }}>
+            {datasetInfo.description}
+          </p>
+        )}
         <textarea
           id="dl-new-question"
           className="dl-input resize-none"
           rows={3}
           autoFocus
-          placeholder="e.g. Show monthly revenue by genre for 2024…"
+          placeholder={
+            dataset === 'orbitiq'
+              ? 'e.g. Which organizations have the highest mission reliability index?'
+              : 'e.g. Show monthly revenue by genre for 2024…'
+          }
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
           onKeyDown={(e) => {
@@ -78,7 +103,7 @@ export default function NewQueryPage() {
       <div className="mt-6">
         <div className="dl-label mb-2.5">Try an example</div>
         <div className="flex flex-wrap gap-2">
-          {QUERY_EXAMPLES.map((ex) => (
+          {QUERY_EXAMPLES[dataset].map((ex) => (
             <button
               key={ex}
               className="dl-badge dl-hover text-left"

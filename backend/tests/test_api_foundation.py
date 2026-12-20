@@ -13,6 +13,7 @@ Verifies:
 
 from datetime import datetime
 import json
+import sys
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -37,12 +38,21 @@ def test_import_does_not_load_models_or_trigger_network():
     Verify importing the API module does not instantiate SentenceTransformer,
     call spacy.load, or make network requests.
     """
-    with patch("sentence_transformers.SentenceTransformer", side_effect=RuntimeError("SentenceTransformer loaded on import!")):
-        with patch("spacy.load", side_effect=RuntimeError("spacy.load invoked on import!")):
-            # Re-creating an app with factory must not invoke heavy models
-            test_app = create_app()
-            assert test_app is not None
-            assert test_app.state.config.api_title == "IntelliAsk Research API"
+    # patch() resolves its target by importing sentence_transformers, which
+    # leaves it in sys.modules and breaks test_rag_factory's lazy-import
+    # assertion later in the session. Evict any sentence_transformers*
+    # modules afterwards to keep the session clean.
+    st_modules = {k for k in sys.modules if k == "sentence_transformers" or k.startswith("sentence_transformers.")}
+    try:
+        with patch("sentence_transformers.SentenceTransformer", side_effect=RuntimeError("SentenceTransformer loaded on import!")):
+            with patch("spacy.load", side_effect=RuntimeError("spacy.load invoked on import!")):
+                # Re-creating an app with factory must not invoke heavy models
+                test_app = create_app()
+                assert test_app is not None
+                assert test_app.state.config.api_title == "IntelliAsk Research API"
+    finally:
+        for mod in {k for k in sys.modules if k == "sentence_transformers" or k.startswith("sentence_transformers.")} - st_modules:
+            sys.modules.pop(mod, None)
 
 
 def test_health_liveness_endpoint(test_client):

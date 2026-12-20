@@ -1,6 +1,6 @@
 # DataLens — Rebuild Roadmap (13 Stages)
 
-> **Current Position:** Stages 1–12 Completed | Stage 13 Planned
+> **Current Position:** Stages 1–13 Completed
 > **Repository Strategy:** In-place transformation directly on `main` (existing IntelliAsk history preserved in Git; data/code/audit backups stored externally).
 
 ---
@@ -21,7 +21,7 @@
 | 10 | Analytics and visualisation | **Completed** |
 | 11 | FastAPI endpoints and SSE | **Completed** |
 | 12 | React frontend | **Completed** |
-| 13 | OrbitIQ integration, final evaluation, CI and deployment | **Planned** |
+| 13 | OrbitIQ integration, final evaluation, CI and deployment | **Completed** |
 
 ---
 
@@ -128,10 +128,15 @@
 - **Acceptance Criteria:** Frontend lint, typecheck, unit tests, and production build pass; all DataLens views render cleanly. *(Met: tsc clean, oxlint clean, 62 tests pass, vite build OK; live backend SSE smoke test pending deployment.)*
 
 ### Stage 13 — OrbitIQ Integration, Final Evaluation, CI and Deployment
-- **Status:** **Planned**
+- **Status:** **Completed**
 - **Deliverables:**
-  - **OrbitIQ** second relational database integrated and schema-indexed.
-  - Final comparative evaluation across Chinook, OrbitIQ, and all three retrieval configurations.
-  - GitHub Actions CI workflow (`.github/workflows/`) running backend pytest, frontend lint/test/build.
-  - Deployment/documentation polish.
-- **Acceptance Criteria:** CI passes cleanly and final benchmark results are documented without fabricated claims.
+  - **OrbitIQ** second relational database (`orbitiq`) in the same PostgreSQL cluster — star schema (`organizations`, `launch_sites`, `missions`, derived `organization_mri`), 56 orgs / 137 sites / 4,323 real mission records (1957–2020) loaded from the OrbitIQ project's cleaned CSV.
+  - Multi-database foundation: per-dataset `PostgresConfig` (`CHINOOK_*`/`ORBITIQ_*` env families with legacy fallback), per-`(role, DSN)` engine registry, independent `SchemaIntrospector`s, per-dataset pipeline contexts, and `database` routing on REST + SSE endpoints (default `chinook`, unknown → 400, unconfigured → 503).
+  - Independent OrbitIQ retrieval corpus (`data/corpus/orbitiq/`) with dataset-tagged chunks and `DatasetScopedRetriever` isolation; Chinook corpus validation unchanged.
+  - Dataset-scoped question-understanding vocabularies (no cross-dataset metric leakage).
+  - Frontend dataset selector (Chinook default) wired through REST/SSE, retry, question editing, and query history.
+  - 20-question OrbitIQ Text-to-SQL benchmark (`evaluation/datasets/orbitiq_benchmark.json`) with executed ground truth; benchmark harness generalized per dataset.
+  - GitHub Actions CI (`.github/workflows/ci.yml`): backend pytest + frontend tsc/lint/test/build, no secrets or Ollama required.
+  - Docker Compose: OrbitIQ init scripts (`db/init/05_orbitiq_setup.sh` + `db/init/orbitiq/`), `orbitiq-loader` one-shot service, reader permissions for both databases.
+  - `docs/EVALUATION.md` with measured benchmark results.
+- **Acceptance Criteria:** Chinook remains fully functional; OrbitIQ isolated end-to-end; CI configured; deployment verified; documentation reflects measured results only.

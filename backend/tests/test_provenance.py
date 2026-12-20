@@ -65,7 +65,16 @@ def nlp():
 
 @pytest.fixture(scope="module")
 def embedding_model():
-    return get_embedding_model()
+    model = get_embedding_model()
+    yield model
+    # Loading the real model imports sentence_transformers into sys.modules,
+    # which breaks test_rag_factory's lazy-import assertion later in the
+    # session. Evict it once this module's tests are done.
+    for mod in [
+        k for k in sys.modules
+        if k == "sentence_transformers" or k.startswith("sentence_transformers.")
+    ]:
+        sys.modules.pop(mod, None)
 
 
 class TestPageProvenanceSurvivesIngestion:

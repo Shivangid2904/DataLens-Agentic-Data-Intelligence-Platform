@@ -14,27 +14,40 @@ import StageTimeline from '../components/StageTimeline'
 import ResultsTable from '../components/ResultsTable'
 import ChartRenderer from '../components/ChartRenderer'
 import AnalyticsPanel from '../components/AnalyticsPanel'
+import DatasetSelect from '../components/DatasetSelect'
 import type { QueryRecord } from '../historyStore'
 import { recordQuery } from '../historyStore'
 import { QUERY_EXAMPLES } from '../constants'
+import { getDataset, isDatasetId, setDataset } from '../datasetStore'
+import { DATASETS, type DatasetId } from '../../lib/datalens'
 import { DL_ROUTES } from '../routes'
 
 export default function WorkspacePage() {
   const { state, run, cancel, reset } = useDatalensQuery()
   const [question, setQuestion] = useState('')
+  const [dataset, setDatasetState] = useState<DatasetId>(() => getDataset())
   const [recordedId, setRecordedId] = useState<string | null>(null)
   const taRef = useRef<HTMLTextAreaElement>(null)
   const location = useLocation()
   const navigate = useNavigate()
   const autostartedRef = useRef(false)
 
-  // Auto-run a question handed off from the New Query page.
+  // Auto-run a question handed off from the New Query page. The dataset
+  // travels with it; a bare visit keeps the persisted selection.
   useEffect(() => {
-    const pending = (location.state as { autostart?: string } | null)?.autostart
+    const navState = location.state as
+      | { autostart?: string; database?: string }
+      | null
+    const pending = navState?.autostart
     if (pending && !autostartedRef.current && state.phase === 'idle') {
       autostartedRef.current = true
+      const handed = isDatasetId(navState?.database)
+        ? (navState!.database as DatasetId)
+        : dataset
+      setDatasetState(handed)
+      setDataset(handed)
       setQuestion(pending)
-      run(pending)
+      run(pending, undefined, handed)
       navigate(location.pathname, { replace: true, state: null })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -56,6 +69,7 @@ export default function WorkspacePage() {
       const rec: QueryRecord = {
         id: state.requestId,
         question: result.question ?? question,
+        database: result.database ?? dataset,
         status: result.status,
         rowCount: result.row_count ?? 0,
         chartType: result.chart_spec?.chart_type ?? null,
@@ -68,19 +82,24 @@ export default function WorkspacePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.phase, result, state.requestId])
 
+  const selectDataset = (id: DatasetId) => {
+    setDatasetState(id)
+    setDataset(id)
+  }
+
   const submit = () => {
     const q = question.trim()
     if (!q || running) return
     setRecordedId(null)
-    run(q)
+    run(q, undefined, dataset)
   }
 
-  // Re-run the preserved question after a failure.
+  // Re-run the preserved question against the same dataset after a failure.
   const retry = () => {
     const q = (result?.question ?? question).trim()
     if (!q || running) return
     setRecordedId(null)
-    run(q)
+    run(q, undefined, result?.database ?? dataset)
   }
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -107,9 +126,17 @@ export default function WorkspacePage() {
             <Sparkles size={17} color="var(--dl-accent)" />
           </div>
           <div className="flex-1 min-w-0">
-            <label htmlFor="dl-question" className="dl-label block mb-1.5">
-              Ask a question about your data
-            </label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label htmlFor="dl-question" className="dl-label">
+                Ask a question about your data
+              </label>
+              <DatasetSelect
+                value={dataset}
+                onChange={selectDataset}
+                disabled={running}
+                id="dl-workspace-dataset"
+              />
+            </div>
             <textarea
               id="dl-question"
               ref={taRef}
@@ -158,7 +185,7 @@ export default function WorkspacePage() {
       {/* Example prompts */}
       {state.phase === 'idle' && (
         <div className="flex flex-wrap gap-2">
-          {QUERY_EXAMPLES.map((ex) => (
+          {QUERY_EXAMPLES[dataset].map((ex) => (
             <button
               key={ex}
               className="dl-badge dl-hover"
@@ -323,7 +350,14 @@ export default function WorkspacePage() {
           {result && result.status === 'completed' && (result.columns?.length ?? 0) > 0 && (
             <div className="dl-card p-4">
               <div className="flex items-center justify-between mb-3">
-                <div className="dl-label">Results</div>
+                <div className="dl-label flex items-center gap-2">
+                  Results
+                  <span className="dl-badge">
+                    {DATASETS.find((d) => d.id === (result.database ?? dataset))?.name ??
+                      result.database ??
+                      dataset}
+                  </span>
+                </div>
                 <span className="text-[0.75rem]" style={{ color: 'var(--dl-text-muted)' }}>
                   {result.row_count ?? result.rows?.length ?? 0} rows
                   {result.truncated ? ' · truncated' : ''}

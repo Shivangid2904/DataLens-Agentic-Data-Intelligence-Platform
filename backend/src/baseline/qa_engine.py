@@ -16,19 +16,26 @@ from __future__ import annotations
 import copy
 import hashlib
 import os
-from typing import Any, Dict, List, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence
 import faiss
 import numpy as np
-from sentence_transformers import SentenceTransformer
 
 from backend.src.rag.lexical_retriever import LexicalRetriever
 
+if TYPE_CHECKING:
+    from sentence_transformers import SentenceTransformer
 
-def get_embedding_model(model_name: str = "all-MiniLM-L6-v2") -> SentenceTransformer:
+
+def get_embedding_model(model_name: str = "all-MiniLM-L6-v2"):
     """
     Load dense embedding model from Sentence Transformers.
     Defaults to 384-dimensional all-MiniLM-L6-v2.
+
+    The heavy sentence-transformers import is deferred to call time so that
+    importing this module does not pull the library into sys.modules.
     """
+    from sentence_transformers import SentenceTransformer
+
     return SentenceTransformer(model_name)
 
 

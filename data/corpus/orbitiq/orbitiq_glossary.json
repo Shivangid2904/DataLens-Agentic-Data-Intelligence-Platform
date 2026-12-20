@@ -1,0 +1,61 @@
+{
+  "database": "orbitiq",
+  "terms": [
+    {
+      "term": "Mission Success Rate",
+      "definition": "Proportion of an organization's (or a filtered mission set's) launches that succeeded. A mission counts as successful when missions.is_success = 1 (mission_status = 'Success').",
+      "formula": "SELECT SUM(is_success)::numeric / COUNT(*) FROM missions;",
+      "related_tables": ["missions"],
+      "related_columns": ["missions.is_success", "missions.mission_status"]
+    },
+    {
+      "term": "Mission Reliability Index",
+      "definition": "Composite per-organization reliability score combining mission success rate, launch volume and operational longevity. Precomputed in the organization_mri table; higher values indicate more reliable, more active, longer-operating organizations.",
+      "formula": "MRI = 0.70 * success_rate + 0.20 * launch_volume_score + 0.10 * longevity_score",
+      "related_tables": ["organization_mri", "organizations"],
+      "related_columns": ["organization_mri.mri", "organization_mri.success_rate", "organization_mri.launch_volume_score", "organization_mri.longevity_score"]
+    },
+    {
+      "term": "Launch Volume",
+      "definition": "Number of missions flown. Can be counted per organization, per launch site, per country, per year or per decade. The organization_mri.launch_volume_score is the organization's total_launches normalised by the largest organization's launch count.",
+      "formula": "SELECT COUNT(*) FROM missions;",
+      "related_tables": ["missions", "organization_mri"],
+      "related_columns": ["missions.mission_id", "organization_mri.total_launches", "organization_mri.launch_volume_score"]
+    },
+    {
+      "term": "Operational Longevity",
+      "definition": "How many years an organization has been launching: last_launch_year - first_launch_year + 1, recorded in organization_mri.operational_years. The longevity_score normalises this span by the maximum span across all organizations.",
+      "formula": "operational_years = last_launch_year - first_launch_year + 1",
+      "related_tables": ["organization_mri", "missions"],
+      "related_columns": ["organization_mri.operational_years", "organization_mri.first_launch_year", "organization_mri.last_launch_year", "missions.launch_year"]
+    },
+    {
+      "term": "Mission Status",
+      "definition": "Outcome category of a mission. Values: 'Success', 'Failure', 'Partial Failure', 'Prelaunch Failure'. For binary success/failure analysis prefer missions.is_success (1/0).",
+      "formula": null,
+      "related_tables": ["missions"],
+      "related_columns": ["missions.mission_status", "missions.is_success"]
+    },
+    {
+      "term": "Launch Activity",
+      "definition": "Launch traffic over time. Group missions by launch_year, launch_month or launch_decade to analyse trends; filter by organization or launch site via the foreign keys.",
+      "formula": null,
+      "related_tables": ["missions", "organizations", "launch_sites"],
+      "related_columns": ["missions.launch_year", "missions.launch_month", "missions.launch_decade", "missions.launch_datetime"]
+    },
+    {
+      "term": "Organizational Performance",
+      "definition": "How an organization performs across its launch history: total missions, success rate, most-used rocket models, busiest launch sites and countries, and cost profile. Join missions to organizations and launch_sites.",
+      "formula": null,
+      "related_tables": ["missions", "organizations", "launch_sites"],
+      "related_columns": ["missions.organization_id", "missions.launch_site_id", "missions.cost_usd_millions"]
+    },
+    {
+      "term": "Launch Site",
+      "definition": "A physical launch location identified by name and country. 'Pad' and 'site' in questions refer to launch_sites.",
+      "formula": null,
+      "related_tables": ["launch_sites", "missions"],
+      "related_columns": ["launch_sites.name", "launch_sites.country", "missions.launch_site_id"]
+    }
+  ]
+}

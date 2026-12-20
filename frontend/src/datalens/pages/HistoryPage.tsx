@@ -1,6 +1,11 @@
 import { useState } from 'react'
 import { History, Trash2 } from 'lucide-react'
 import { clearHistory, loadHistory, type QueryRecord } from '../historyStore'
+import { DATASETS } from '../../lib/datalens'
+
+function datasetLabel(id?: string): string {
+  return DATASETS.find((d) => d.id === id)?.name ?? id ?? 'Chinook'
+}
 
 export default function HistoryPage() {
   const [records, setRecords] = useState<QueryRecord[]>(() => loadHistory())
@@ -55,6 +60,7 @@ export default function HistoryPage() {
                   )}
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
+                  <span className="dl-badge">{datasetLabel(r.database)}</span>
                   {r.chartType && r.chartType !== 'table' && (
                     <span className="dl-badge dl-badge-info">{r.chartType}</span>
                   )}

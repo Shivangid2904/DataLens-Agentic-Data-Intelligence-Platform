@@ -19,9 +19,10 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from backend.src.api.schemas import ErrorResponse
-from backend.src.db.config import PostgresConfig
+from backend.src.db.config import DEFAULT_DATASET, PostgresConfig
 from backend.src.db.engine import get_admin_engine, probe_admin_connection
 from backend.src.db.introspector import DatabaseSchema, SchemaIntrospector
+from backend.src.datasets import DATASET_PROFILES
 from backend.src.db.sql_executor import (
     DatabaseConnectionError,
     DatabaseQueryError,
@@ -36,14 +37,64 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/db", tags=["Database"])
 
 
-def _pg_config(request: Request) -> PostgresConfig | None:
-    """Extract PostgresConfig from app state, returning None when absent."""
-    return getattr(request.app.state, "pg_config", None)
+def _resolve_dataset(database: str) -> str:
+    """Validate a dataset identifier; unknown keys are caller errors."""
+    key = (database or DEFAULT_DATASET).strip().lower()
+    if key not in DATASET_PROFILES:
+        raise ValueError(f"Unknown database '{key}'.")
+    return key
 
 
-def _introspector(request: Request) -> SchemaIntrospector | None:
-    """Extract the SchemaIntrospector singleton from app state."""
-    return getattr(request.app.state, "introspector", None)
+def _pg_config(request: Request, database: str = DEFAULT_DATASET) -> PostgresConfig | None:
+    """
+    Extract the PostgresConfig for `database` from app state.
+
+    Multi-dataset mode uses app.state.pg_configs (populated by the lifespan);
+    legacy/test mode falls back to app.state.pg_config for the default
+    dataset only.
+    """
+    configs = getattr(request.app.state, "pg_configs", None)
+    if configs:
+        return configs.get(database)
+    if database == DEFAULT_DATASET:
+        return getattr(request.app.state, "pg_config", None)
+    return None
+
+
+def _introspector(request: Request, database: str = DEFAULT_DATASET) -> SchemaIntrospector | None:
+    """Extract the per-dataset SchemaIntrospector from app state."""
+    introspectors = getattr(request.app.state, "db_introspectors", None)
+    if introspectors:
+        return introspectors.get(database)
+    if database == DEFAULT_DATASET:
+        return getattr(request.app.state, "introspector", None)
+    return None
+
+
+def _bad_request(detail: str) -> JSONResponse:
+    return JSONResponse(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        content=ErrorResponse(
+            error="UnknownDatabase",
+            detail=detail,
+            status_code=status.HTTP_400_BAD_REQUEST,
+        ).model_dump(),
+    )
+
+
+def _dataset_unavailable(request: Request, database: str) -> JSONResponse | None:
+    """
+    Return an error response when `database` is unknown or unconfigured,
+    else None. Unknown identifiers → 400; known but unconfigured → 503.
+    """
+    try:
+        key = _resolve_dataset(database)
+    except ValueError as exc:
+        return _bad_request(str(exc))
+    cfg = _pg_config(request, key)
+    if cfg is None or not cfg.enabled:
+        return _unavailable(f"Database '{key}' is not configured.")
+    return None
 
 
 def _unavailable(detail: str) -> JSONResponse:
@@ -68,16 +119,22 @@ def _unavailable(detail: str) -> JSONResponse:
     ),
     tags=["Database"],
 )
-async def db_health(request: Request) -> JSONResponse:
-    cfg = _pg_config(request)
-    if cfg is None or not cfg.enabled:
-        return _unavailable("PostgreSQL is not configured.")
+async def db_health(
+    request: Request, database: str = DEFAULT_DATASET
+) -> JSONResponse:
+    err = _dataset_unavailable(request, database)
+    if err is not None:
+        return err
+    key = _resolve_dataset(database)
+    cfg = _pg_config(request, key)
+    assert cfg is not None
 
     result = await probe_admin_connection(cfg)
 
     if result["connected"]:
         payload: dict[str, Any] = {
             "status": "connected",
+            "database": key,
             "version": result["version"],
             "in_recovery": result["in_recovery"],
             "admin_dsn": cfg.admin_dsn_safe,
@@ -107,18 +164,24 @@ async def db_health(request: Request) -> JSONResponse:
     ),
     tags=["Database"],
 )
-async def db_schema(request: Request) -> DatabaseSchema | JSONResponse:
-    cfg = _pg_config(request)
-    if cfg is None or not cfg.enabled:
-        return _unavailable("PostgreSQL is not configured.")
+async def db_schema(
+    request: Request, database: str = DEFAULT_DATASET
+) -> DatabaseSchema | JSONResponse:
+    err = _dataset_unavailable(request, database)
+    if err is not None:
+        return err
+    key = _resolve_dataset(database)
+    cfg = _pg_config(request, key)
+    assert cfg is not None
 
-    introspector = _introspector(request)
+    introspector = _introspector(request, key)
     if introspector is None:
         return _unavailable("Schema introspector not initialised.")
 
     try:
         engine = get_admin_engine(cfg)
         schema = await introspector.introspect(engine)
+        schema.database = key
         return schema
     except Exception as exc:
         logger.error("Schema introspection failed: %s", type(exc).__name__)
@@ -151,12 +214,21 @@ class DBQueryRequest(BaseModel):
     ),
     tags=["Database"],
 )
-async def db_query(request: Request, body: DBQueryRequest) -> QueryResult | JSONResponse:
-    cfg = _pg_config(request)
-    if cfg is None or not cfg.enabled or not cfg.reader_dsn:
+async def db_query(
+    request: Request,
+    body: DBQueryRequest,
+    database: str = DEFAULT_DATASET,
+) -> QueryResult | JSONResponse:
+    err = _dataset_unavailable(request, database)
+    if err is not None:
+        return err
+    key = _resolve_dataset(database)
+    cfg = _pg_config(request, key)
+    assert cfg is not None
+    if not cfg.reader_dsn:
         return _unavailable("PostgreSQL read-only execution is not configured.")
 
-    introspector = _introspector(request)
+    introspector = _introspector(request, key)
     if introspector is None:
         return _unavailable("Schema introspector not initialised.")
 

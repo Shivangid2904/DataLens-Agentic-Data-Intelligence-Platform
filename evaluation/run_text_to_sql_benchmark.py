@@ -58,8 +58,60 @@ from evaluation.text_to_sql_eval import (  # noqa: E402
     failure_analysis,
     load_benchmark_dataset,
     parse_chinook_schema_ddl,
+    parse_schema_ddl,
     validate_dataset,
 )
+
+
+def _dataset_key(dataset: Dict[str, Any]) -> Optional[str]:
+    """Return the dataset profile key declared by the benchmark file."""
+    key = dataset.get("dataset")
+    return key if isinstance(key, str) and key else None
+
+
+def _schema_catalog(dataset: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Resolve the offline DDL catalog for a benchmark dataset.
+
+    The dataset may declare "schema_ddl" (repo-relative path); otherwise the
+    original Chinook catalog is used.
+    """
+    ddl = dataset.get("schema_ddl")
+    if isinstance(ddl, str) and ddl:
+        return parse_schema_ddl(_REPO_ROOT / ddl)
+    return parse_chinook_schema_ddl()
+
+
+def _dataset_config(dataset: Dict[str, Any]):
+    """
+    Return the PostgresConfig for the benchmark's dataset (Stage 13).
+
+    Falls back to the legacy single-database config when the dataset does
+    not declare a `dataset` key (the original Chinook benchmark).
+    """
+    from backend.src.db.config import PostgresConfig, load_database_configs
+
+    key = _dataset_key(dataset)
+    if key:
+        configs = load_database_configs()
+        cfg = configs.get(key)
+        if cfg is not None:
+            return cfg
+    return PostgresConfig.from_env()
+
+
+def _dataset_pipeline_kwargs(dataset: Dict[str, Any]) -> Dict[str, Any]:
+    """Dataset-scoped analyzer vocabularies for pipeline construction."""
+    from backend.src.datasets import DATASET_PROFILES
+
+    key = _dataset_key(dataset)
+    if not key or key not in DATASET_PROFILES:
+        return {}
+    profile = DATASET_PROFILES[key]
+    return {
+        "metric_synonyms": profile.metric_synonyms or None,
+        "concrete_disambiguators": profile.concrete_disambiguators or None,
+    }
 
 RESULTS_DIR = _REPO_ROOT / "evaluation" / "results"
 
@@ -83,7 +135,7 @@ def _git_hash() -> Optional[str]:
 def run_validate_only(dataset_path: Path) -> int:
     """Validate dataset structure and every reference SQL offline."""
     dataset = load_benchmark_dataset(dataset_path)
-    catalog = parse_chinook_schema_ddl()
+    catalog = _schema_catalog(dataset)
     issues = validate_dataset(
         dataset,
         known_tables=catalog["tables"].keys(),
@@ -110,9 +162,12 @@ def run_validate_only(dataset_path: Path) -> int:
         for issue in issues:
             print(f"  - {issue}")
         return 1
+    catalog_name = (
+        dataset.get("schema_ddl") or "db/init/03_chinook_schema.sql"
+    )
     print(
         f"Dataset validation OK: {len(dataset['cases'])} cases, "
-        "all reference SQL valid against the Chinook catalog."
+        f"all reference SQL valid against the {catalog_name} catalog."
     )
     return 0
 
@@ -126,16 +181,17 @@ async def run_emit_expected(dataset_path: Path) -> int:
     the resulting columns/rows as expected_result in the dataset file.
     """
     from backend.src.agents.text_to_sql.pipeline import build_text_to_sql_pipeline
-    from backend.src.db.config import PostgresConfig
     from backend.src.db.sql_executor import execute_query
 
-    cfg = PostgresConfig.from_env()
+    dataset = load_benchmark_dataset(dataset_path)
+    cfg = _dataset_config(dataset)
     if not cfg.enabled or not cfg.reader_dsn:
         print("PostgreSQL is not configured/reachable; cannot emit ground truth.")
         return 2
 
-    pipeline = await build_text_to_sql_pipeline(cfg=cfg)
-    dataset = load_benchmark_dataset(dataset_path)
+    pipeline = await build_text_to_sql_pipeline(
+        cfg=cfg, **_dataset_pipeline_kwargs(dataset)
+    )
 
     for case in dataset.get("cases", []):
         if case.get("expected_status") != "supported":
@@ -286,7 +342,6 @@ async def run_case(
 
 async def run_benchmark(args) -> Dict[str, Any]:
     from backend.src.agents.text_to_sql.pipeline import build_text_to_sql_pipeline
-    from backend.src.db.config import PostgresConfig
 
     dataset = load_benchmark_dataset(args.dataset)
     cases = dataset.get("cases", [])
@@ -312,7 +367,7 @@ async def run_benchmark(args) -> Dict[str, Any]:
         pending = pending[: args.limit]
     n_prior = len(prior_cases)
 
-    cfg = PostgresConfig.from_env()
+    cfg = _dataset_config(dataset)
     if not cfg.enabled:
         return {
             "status": "not_executed",
@@ -326,7 +381,9 @@ async def run_benchmark(args) -> Dict[str, Any]:
             "prior_cases": list(prior_cases.values()),
         }
 
-    pipeline = await build_text_to_sql_pipeline(cfg=cfg)
+    pipeline = await build_text_to_sql_pipeline(
+        cfg=cfg, **_dataset_pipeline_kwargs(dataset)
+    )
 
     llm_error = await _probe_llm(pipeline.generator.llm)
     if llm_error:

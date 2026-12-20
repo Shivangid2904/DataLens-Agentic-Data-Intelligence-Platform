@@ -18,6 +18,10 @@ services:
       POSTGRES_DB:       ${POSTGRES_DB}
       POSTGRES_USER:     ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      # Consumed by db/init/00_reader_role.sh to create the read-only
+      # datalens_reader role on fresh volumes (never logged).
+      POSTGRES_READER_USER:     ${POSTGRES_READER_USER:-datalens_reader}
+      POSTGRES_READER_PASSWORD: ${POSTGRES_READER_PASSWORD}
     volumes:
       # Persist PostgreSQL data across container recreation
       - pgdata:/var/lib/postgresql/data
@@ -54,6 +58,22 @@ services:
       POSTGRES_READER_USER: ${POSTGRES_READER_USER:-datalens_reader}
       POSTGRES_READER_PASSWORD: ${POSTGRES_READER_PASSWORD}
 
+      # Stage 13: second database (OrbitIQ) in the same PostgreSQL cluster.
+      # Defaults mirror the Chinook credentials so the compose stack works
+      # unchanged for existing .env files; override via ORBITIQ_* vars.
+      ORBITIQ_POSTGRES_HOST: ${ORBITIQ_POSTGRES_HOST:-postgres}
+      ORBITIQ_POSTGRES_PORT: ${ORBITIQ_POSTGRES_PORT:-5432}
+      ORBITIQ_POSTGRES_DB: ${ORBITIQ_POSTGRES_DB:-orbitiq}
+      ORBITIQ_POSTGRES_USER: ${ORBITIQ_POSTGRES_USER:-${POSTGRES_USER}}
+      ORBITIQ_POSTGRES_PASSWORD: ${ORBITIQ_POSTGRES_PASSWORD:-${POSTGRES_PASSWORD}}
+      ORBITIQ_POSTGRES_READER_USER: ${ORBITIQ_POSTGRES_READER_USER:-${POSTGRES_READER_USER:-datalens_reader}}
+      ORBITIQ_POSTGRES_READER_PASSWORD: ${ORBITIQ_POSTGRES_READER_PASSWORD:-${POSTGRES_READER_PASSWORD}}
+      # Explicit DSN overrides (take precedence over component vars when set)
+      CHINOOK_ADMIN_URL: ${CHINOOK_ADMIN_URL:-}
+      CHINOOK_READER_URL: ${CHINOOK_READER_URL:-}
+      ORBITIQ_ADMIN_URL: ${ORBITIQ_ADMIN_URL:-}
+      ORBITIQ_READER_URL: ${ORBITIQ_READER_URL:-}
+
       # SQL execution configuration
       SQL_POOL_SIZE: ${SQL_POOL_SIZE:-10}
       SQL_POOL_RECYCLE: ${SQL_POOL_RECYCLE:-1800}
@@ -81,8 +101,11 @@ services:
     # Docker Desktop resolves this automatically; the mapping is harmless there.
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    # Backend does not use PostgreSQL yet (Stage 5), so no depends_on needed.
-    # Keeping this comment as a reminder for Stage 5.
+    # Wait for PostgreSQL to report healthy before starting the backend so
+    # first-boot schema introspection does not race database initialisation.
+    depends_on:
+      postgres:
+        condition: service_healthy
     healthcheck:
       test:
         - "CMD"
@@ -93,6 +116,53 @@ services:
       timeout: 10s
       start_period: 30s
       retries: 3
+
+  # ── Chinook data loader ─────────────────────────────────────────────────────
+  # One-shot job: populates the `datalens` (Chinook) database from the
+  # bundled scripts/Chinook_Sqlite.sqlite on fresh volumes. Historically the
+  # Chinook load was a manual step; this makes fresh `compose up` fully
+  # reproducible. Idempotent — TRUNCATE + reload inside one transaction.
+  chinook-loader:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: "no"
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["python", "scripts/load_chinook_data.py"]
+    networks:
+      - datalens-net
+
+  # ── OrbitIQ data loader (Stage 13) ─────────────────────────────────────────
+  # One-shot job: populates the `orbitiq` database from
+  # data/orbitiq/space_missions_cleaned.csv (mounted/copied into the image).
+  # Runs after postgres is healthy; exits when done (restart: "no").
+  # Safe to re-run — the loader TRUNCATEs only the 4 OrbitIQ tables inside a
+  # single transaction.
+  orbitiq-loader:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: "no"
+    environment:
+      ORBITIQ_POSTGRES_HOST: postgres
+      ORBITIQ_POSTGRES_PORT: "5432"
+      ORBITIQ_POSTGRES_DB: orbitiq
+      ORBITIQ_POSTGRES_USER: ${POSTGRES_USER}
+      ORBITIQ_POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["python", "scripts/load_orbitiq_data.py"]
+    networks:
+      - datalens-net
 
   # ── React / Vite Frontend ──────────────────────────────────────────────────
   frontend:

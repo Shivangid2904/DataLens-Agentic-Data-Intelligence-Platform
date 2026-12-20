@@ -31,6 +31,8 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from backend.src.api.schemas import ErrorResponse
+from backend.src.db.config import DEFAULT_DATASET
+from backend.src.datasets import DATASET_PROFILES
 from backend.src.graph.workflow import (
     _initial_state,
     build_datalens_graph,
@@ -38,6 +40,7 @@ from backend.src.graph.workflow import (
 )
 from backend.src.mcp_servers.context import (
     DataLensMCPContext,
+    build_dataset_context,
     build_default_context,
 )
 
@@ -58,6 +61,9 @@ class DataLensQueryRequest(BaseModel):
 
     question: str = Field(..., min_length=1, max_length=2000)
     conversation_context: Optional[str] = Field(default=None, max_length=4000)
+    #: Stage 13 — target dataset. Optional; defaults to Chinook for backward
+    #: compatibility. Unknown identifiers are rejected with HTTP 400.
+    database: Optional[str] = Field(default=None, max_length=64)
 
 
 class DataLensQueryResponse(BaseModel):
@@ -82,37 +88,113 @@ class DataLensQueryResponse(BaseModel):
     chart_spec: Optional[dict[str, Any]] = None
     answer_summary: Optional[str] = None
     error_message: Optional[str] = None
+    #: Stage 13 — dataset the query ran against.
+    database: str = DEFAULT_DATASET
 
 
-async def _get_context(request: Request) -> DataLensMCPContext:
-    """Return the cached DataLens context, building it lazily once."""
-    ctx = getattr(request.app.state, "datalens_context", None)
+def _resolve_database(request: Request, database: Optional[str]) -> str:
+    """
+    Validate the requested dataset identifier.
+
+    Returns the canonical dataset key. Unknown identifiers raise
+    UnknownDatabaseError (mapped to HTTP 400 by the caller); known but
+    unconfigured datasets are handled later as 503.
+    """
+    key = (database or DEFAULT_DATASET).strip().lower()
+    if key not in DATASET_PROFILES:
+        raise UnknownDatabaseError(key)
+    return key
+
+
+class UnknownDatabaseError(ValueError):
+    """Raised when a request names a dataset DataLens does not know."""
+
+    def __init__(self, key: str) -> None:
+        self.key = key
+        super().__init__(f"Unknown database '{key}'.")
+
+
+class DatabaseNotConfiguredError(RuntimeError):
+    """Raised when a known dataset has no enabled PostgreSQL configuration."""
+
+    def __init__(self, key: str) -> None:
+        self.key = key
+        super().__init__(f"Database '{key}' is not configured.")
+
+
+async def _get_context(
+    request: Request, database: str = DEFAULT_DATASET
+) -> DataLensMCPContext:
+    """
+    Return the cached DataLens context for `database`, building it lazily.
+
+    Two modes:
+      - Multi-dataset mode (app.state.datalens_contexts present, set by the
+        FastAPI lifespan): one context per configured dataset.
+      - Legacy single-context mode (tests / minimal apps): the original
+        app.state.datalens_context via build_default_context, which always
+        serves the default dataset.
+    """
+    contexts = getattr(request.app.state, "datalens_contexts", None)
+    if contexts is None:
+        if database != DEFAULT_DATASET:
+            raise DatabaseNotConfiguredError(database)
+        ctx = getattr(request.app.state, "datalens_context", None)
+        if ctx is not None:
+            return ctx
+        async with _init_lock:
+            ctx = getattr(request.app.state, "datalens_context", None)
+            if ctx is None:
+                pg_cfg = getattr(request.app.state, "pg_config", None)
+                ctx = await build_default_context(pg_config=pg_cfg)
+                request.app.state.datalens_context = ctx
+        return ctx
+
+    ctx = contexts.get(database)
     if ctx is not None:
         return ctx
     async with _init_lock:
-        ctx = getattr(request.app.state, "datalens_context", None)
+        ctx = contexts.get(database)
         if ctx is None:
-            pg_cfg = getattr(request.app.state, "pg_config", None)
-            ctx = await build_default_context(pg_config=pg_cfg)
-            request.app.state.datalens_context = ctx
+            configs = getattr(request.app.state, "pg_configs", None) or {}
+            cfg = configs.get(database)
+            if cfg is None or not cfg.enabled:
+                raise DatabaseNotConfiguredError(database)
+            ctx = await build_dataset_context(
+                DATASET_PROFILES[database], pg_config=cfg
+            )
+            contexts[database] = ctx
     return ctx
 
 
-async def _get_graph(request: Request, ctx: DataLensMCPContext):
-    """Return the cached compiled graph for the current context."""
-    graph = getattr(request.app.state, "datalens_graph", None)
+async def _get_graph(
+    request: Request,
+    ctx: DataLensMCPContext,
+    database: str = DEFAULT_DATASET,
+):
+    """Return the cached compiled graph for (database, context)."""
+    graphs = getattr(request.app.state, "datalens_graphs", None)
+    if graphs is None:
+        graphs = {}
+        request.app.state.datalens_graphs = graphs
+    graph_keys = getattr(request.app.state, "datalens_graph_keys", None)
+    if graph_keys is None:
+        graph_keys = {}
+        request.app.state.datalens_graph_keys = graph_keys
+
+    graph = graphs.get(database)
     ctx_key = id(ctx.text_to_sql)
-    if graph is None or getattr(request.app.state, "datalens_graph_key", None) != ctx_key:
+    if graph is None or graph_keys.get(database) != ctx_key:
         if ctx.text_to_sql is None:
             return None
         async with _init_lock:
-            graph = getattr(request.app.state, "datalens_graph", None)
-            if getattr(request.app.state, "datalens_graph_key", None) != ctx_key:
+            graph = graphs.get(database)
+            if graph is None or graph_keys.get(database) != ctx_key:
                 graph = build_datalens_graph(
                     ctx.text_to_sql, retriever=ctx.retriever
                 )
-                request.app.state.datalens_graph = graph
-                request.app.state.datalens_graph_key = ctx_key
+                graphs[database] = graph
+                graph_keys[database] = ctx_key
     return graph
 
 
@@ -127,6 +209,22 @@ def _unavailable(detail: str) -> JSONResponse:
     )
 
 
+def _dataset_error_response(exc: Exception) -> JSONResponse:
+    """Map dataset resolution errors to the public error contract."""
+    if isinstance(exc, UnknownDatabaseError):
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content=ErrorResponse(
+                error="UnknownDatabase",
+                detail=str(exc),
+                status_code=status.HTTP_400_BAD_REQUEST,
+            ).model_dump(),
+        )
+    if isinstance(exc, DatabaseNotConfiguredError):
+        return _unavailable(str(exc))
+    raise exc
+
+
 @router.post(
     "/query",
     response_model=DataLensQueryResponse,
@@ -135,7 +233,8 @@ def _unavailable(detail: str) -> JSONResponse:
         "Executes the Stage 9/10 LangGraph workflow: question analysis, "
         "knowledge retrieval, SQL generation with bounded correction, "
         "semantic verification, safe read-only execution, result "
-        "verification, analytics, and chart specification."
+        "verification, analytics, and chart specification. "
+        "Stage 13: `database` selects the dataset (default: chinook)."
     ),
     tags=["DataLens"],
 )
@@ -143,7 +242,10 @@ async def datalens_query(
     request: Request, body: DataLensQueryRequest
 ) -> DataLensQueryResponse | JSONResponse:
     try:
-        ctx = await _get_context(request)
+        database = _resolve_database(request, body.database)
+        ctx = await _get_context(request, database)
+    except (UnknownDatabaseError, DatabaseNotConfiguredError) as exc:
+        return _dataset_error_response(exc)
     except Exception as exc:
         logger.warning("datalens context build failed: %s", type(exc).__name__)
         return _unavailable("DataLens services are currently unavailable.")
@@ -153,7 +255,7 @@ async def datalens_query(
             "The Text-to-SQL pipeline is not configured (PostgreSQL required)."
         )
 
-    graph = await _get_graph(request, ctx)
+    graph = await _get_graph(request, ctx, database)
     if graph is None:
         return _unavailable("The DataLens workflow is not configured.")
 
@@ -178,6 +280,7 @@ async def datalens_query(
     payload = {k: v for k, v in response.items() if v is not None}
     payload.setdefault("status", "completed" if response.get("row_count") else "unknown")
     payload.setdefault("question", body.question)
+    payload.setdefault("database", database)
     return DataLensQueryResponse(**payload)
 
 
@@ -239,6 +342,7 @@ async def _stream_events(
     graph,
     body: DataLensQueryRequest,
     request_id: str,
+    database: str = DEFAULT_DATASET,
 ):
     """
     Drive `graph.astream(stream_mode="updates")` and yield sanitized SSE
@@ -248,7 +352,7 @@ async def _stream_events(
     yield _sse(
         "query_started",
         request_id,
-        {"question_len": len(body.question or "")},
+        {"question_len": len(body.question or ""), "database": database},
     )
 
     stream = graph.astream(
@@ -347,6 +451,7 @@ async def _stream_events(
         }
         payload.setdefault("status", "completed")
         payload.setdefault("question", body.question)
+        payload.setdefault("database", database)
         yield _sse("completed", request_id, payload)
 
     except asyncio.CancelledError:
@@ -391,7 +496,10 @@ async def datalens_query_stream(
     request: Request, body: DataLensQueryRequest
 ) -> Response:
     try:
-        ctx = await _get_context(request)
+        database = _resolve_database(request, body.database)
+        ctx = await _get_context(request, database)
+    except (UnknownDatabaseError, DatabaseNotConfiguredError) as exc:
+        return _dataset_error_response(exc)
     except Exception as exc:
         logger.warning("datalens stream context failed: %s", type(exc).__name__)
         return _unavailable("DataLens services are currently unavailable.")
@@ -401,19 +509,22 @@ async def datalens_query_stream(
             "The Text-to-SQL pipeline is not configured (PostgreSQL required)."
         )
 
-    graph = await _get_graph(request, ctx)
+    graph = await _get_graph(request, ctx, database)
     if graph is None:
         return _unavailable("The DataLens workflow is not configured.")
 
     request_id = str(uuid.uuid4())
     logger.info(
-        "datalens stream started: %s question_len=%d",
+        "datalens stream started: %s database=%s question_len=%d",
         request_id,
+        database,
         len(body.question or ""),
     )
 
     async def event_generator():
-        async for frame in _stream_events(request, graph, body, request_id):
+        async for frame in _stream_events(
+            request, graph, body, request_id, database
+        ):
             yield frame
 
     return StreamingResponse(

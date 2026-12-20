@@ -216,7 +216,22 @@ def load_data(sqlite_path: Path, pg_dsn: str, dry_run: bool = False) -> dict[str
     sqlite_conn = sqlite3.connect(sqlite_path)
     sqlite_conn.row_factory = sqlite3.Row
 
-    pg_conn = psycopg2.connect(pg_dsn)
+    # Retry while a fresh Docker volume finishes its init restart cycle —
+    # pg_isready can report healthy during the temporary init server phase.
+    import time
+
+    last_exc: Exception | None = None
+    for attempt in range(30):
+        try:
+            pg_conn = psycopg2.connect(pg_dsn)
+            break
+        except psycopg2.OperationalError as exc:
+            last_exc = exc
+            if attempt == 0 or attempt % 5 == 4:
+                print(f"  Waiting for PostgreSQL ({attempt + 1}/30)…")
+            time.sleep(2.0)
+    else:
+        raise last_exc  # type: ignore[misc]
     pg_conn.autocommit = False
     pg_cur = pg_conn.cursor()
 

@@ -1,0 +1,2573 @@
+{
+  "version": "1.0",
+  "dataset_version": "orbitiq-v1",
+  "dataset": "orbitiq",
+  "schema_ddl": "db/init/orbitiq/01_schema.sql",
+  "description": "DataLens Stage 13 OrbitIQ benchmark — 20 natural-language questions over the space-mission intelligence database (organizations, launch_sites, missions, organization_mri). Covers simple selection, filtering, aggregation, joins, grouping, time-based analysis, ranking and MRI-based analytical questions.",
+  "expected_case_count": 20,
+  "expected_category_counts": {
+    "simple_select": 3,
+    "aggregation_groupby": 4,
+    "joins": 4,
+    "multi_table_analysis": 3,
+    "sorting_ranking_limit": 2,
+    "date_conditional": 2,
+    "complex_analytical": 2
+  },
+  "cases": [
+    {
+      "id": "oi-sel-01",
+      "question": "What is the name of the organization with organization_id 1?",
+      "category": "simple_select",
+      "difficulty": "easy",
+      "expected_status": "supported",
+      "expected_tables": [
+        "organizations"
+      ],
+      "expected_columns": [
+        "organizations.name",
+        "organizations.organization_id"
+      ],
+      "expected_operation": "select",
+      "order_sensitive": false,
+      "reference_sql": "SELECT name FROM organizations WHERE organization_id = 1",
+      "expected_result": {
+        "columns": [
+          "name"
+        ],
+        "rows": [
+          [
+            "AEB"
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false
+      }
+    },
+    {
+      "id": "oi-sel-02",
+      "question": "Which country is the launch site named 'LC-39A, Kennedy Space Center, Florida, USA' located in?",
+      "category": "simple_select",
+      "difficulty": "easy",
+      "expected_status": "supported",
+      "expected_tables": [
+        "launch_sites"
+      ],
+      "expected_columns": [
+        "launch_sites.country",
+        "launch_sites.name"
+      ],
+      "expected_operation": "select",
+      "order_sensitive": false,
+      "reference_sql": "SELECT country FROM launch_sites WHERE name = 'LC-39A, Kennedy Space Center, Florida, USA'",
+      "expected_result": {
+        "columns": [
+          "country"
+        ],
+        "rows": [
+          [
+            "USA"
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false
+      }
+    },
+    {
+      "id": "oi-sel-03",
+      "question": "What rocket model was used on the mission with mission_id 1?",
+      "category": "simple_select",
+      "difficulty": "easy",
+      "expected_status": "supported",
+      "expected_tables": [
+        "missions"
+      ],
+      "expected_columns": [
+        "missions.rocket_model",
+        "missions.mission_id"
+      ],
+      "expected_operation": "select",
+      "order_sensitive": false,
+      "reference_sql": "SELECT rocket_model FROM missions WHERE mission_id = 1",
+      "expected_result": {
+        "columns": [
+          "rocket_model"
+        ],
+        "rows": [
+          [
+            "Falcon 9 Block 5"
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false
+      }
+    },
+    {
+      "id": "oi-agg-01",
+      "question": "How many missions were launched in each decade?",
+      "category": "aggregation_groupby",
+      "difficulty": "easy",
+      "expected_status": "supported",
+      "expected_tables": [
+        "missions"
+      ],
+      "expected_columns": [
+        "missions.launch_decade",
+        "missions.mission_id"
+      ],
+      "expected_operation": "group_by_count",
+      "order_sensitive": false,
+      "reference_sql": "SELECT launch_decade, COUNT(*) AS mission_count FROM missions GROUP BY launch_decade ORDER BY launch_decade",
+      "expected_result": {
+        "columns": [
+          "launch_decade",
+          "mission_count"
+        ],
+        "rows": [
+          [
+            "1950s",
+            51
+          ],
+          [
+            "1960s",
+            774
+          ],
+          [
+            "1970s",
+            1012
+          ],
+          [
+            "1980s",
+            631
+          ],
+          [
+            "1990s",
+            642
+          ],
+          [
+            "2000s",
+            474
+          ],
+          [
+            "2010s",
+            676
+          ],
+          [
+            "2020s",
+            63
+          ]
+        ],
+        "row_count": 8,
+        "truncated": false
+      }
+    },
+    {
+      "id": "oi-agg-02",
+      "question": "How many missions has each organization launched?",
+      "category": "aggregation_groupby",
+      "difficulty": "easy",
+      "expected_status": "supported",
+      "expected_tables": [
+        "missions",
+        "organizations"
+      ],
+      "expected_columns": [
+        "missions.organization_id",
+        "missions.mission_id",
+        "organizations.name"
+      ],
+      "expected_operation": "join_group_by_count",
+      "order_sensitive": false,
+      "reference_sql": "SELECT o.name AS organization, COUNT(m.mission_id) AS launches FROM missions m JOIN organizations o ON m.organization_id = o.organization_id GROUP BY o.name ORDER BY launches DESC",
+      "expected_result": {
+        "columns": [
+          "organization",
+          "launches"
+        ],
+        "rows": [
+          [
+            "RVSN USSR",
+            1777
+          ],
+          [
+            "Arianespace",
+            279
+          ],
+          [
+            "General Dynamics",
+            251
+          ],
+          [
+            "CASC",
+            250
+          ],
+          [
+            "NASA",
+            203
+          ],
+          [
+            "VKS RF",
+            201
+          ],
+          [
+            "US Air Force",
+            161
+          ],
+          [
+            "ULA",
+            140
+          ],
+          [
+            "Boeing",
+            136
+          ],
+          [
+            "Martin Marietta",
+            114
+          ],
+          [
+            "SpaceX",
+            100
+          ],
+          [
+            "MHI",
+            84
+          ],
+          [
+            "Northrop",
+            83
+          ],
+          [
+            "Lockheed",
+            79
+          ],
+          [
+            "ISRO",
+            76
+          ],
+          [
+            "Roscosmos",
+            55
+          ],
+          [
+            "ILS",
+            46
+          ],
+          [
+            "Sea Launch",
+            36
+          ],
+          [
+            "ISAS",
+            30
+          ],
+          [
+            "Kosmotras",
+            22
+          ],
+          [
+            "US Navy",
+            17
+          ],
+          [
+            "ESA",
+            13
+          ],
+          [
+            "Rocket Lab",
+            13
+          ],
+          [
+            "Eurockot",
+            13
+          ],
+          [
+            "ISA",
+            13
+          ],
+          [
+            "Blue Origin",
+            12
+          ],
+          [
+            "IAI",
+            11
+          ],
+          [
+            "ExPace",
+            10
+          ],
+          [
+            "ASI",
+            9
+          ],
+          [
+            "CNES",
+            8
+          ],
+          [
+            "AMBA",
+            8
+          ],
+          [
+            "MITT",
+            7
+          ],
+          [
+            "Land Launch",
+            7
+          ],
+          [
+            "JAXA",
+            7
+          ],
+          [
+            "KCST",
+            5
+          ],
+          [
+            "UT",
+            5
+          ],
+          [
+            "CASIC",
+            5
+          ],
+          [
+            "CECLES",
+            4
+          ],
+          [
+            "Exos",
+            4
+          ],
+          [
+            "Arm??e de l'Air",
+            4
+          ],
+          [
+            "AEB",
+            3
+          ],
+          [
+            "SRC",
+            3
+          ],
+          [
+            "KARI",
+            3
+          ],
+          [
+            "Yuzhmash",
+            2
+          ],
+          [
+            "RAE",
+            2
+          ],
+          [
+            "OKB-586",
+            2
+          ],
+          [
+            "Khrunichev",
+            1
+          ],
+          [
+            "Douglas",
+            1
+          ],
+          [
+            "EER",
+            1
+          ],
+          [
+            "Virgin Orbit",
+            1
+          ],
+          [
+            "i-Space",
+            1
+          ],
+          [
+            "IRGC",
+            1
+          ],
+          [
+            "Landspace",
+            1
+          ],
+          [
+            "Sandia",
+            1
+          ],
+          [
+            "Starsem",
+            1
+          ],
+          [
+            "OneSpace",
+            1
+          ]
+        ],
+        "row_count": 56,
+        "truncated": false
+      }
+    },
+    {
+      "id": "oi-agg-03",
+      "question": "What is the mission success rate for each launch decade?",
+      "category": "aggregation_groupby",
+      "difficulty": "medium",
+      "expected_status": "supported",
+      "expected_tables": [
+        "missions"
+      ],
+      "expected_columns": [
+        "missions.launch_decade",
+        "missions.is_success"
+      ],
+      "expected_operation": "group_by_avg",
+      "order_sensitive": false,
+      "reference_sql": "SELECT launch_decade, AVG(is_success) AS success_rate, COUNT(*) AS missions FROM missions GROUP BY launch_decade ORDER BY launch_decade",
+      "expected_result": {
+        "columns": [
+          "launch_decade",
+          "success_rate",
+          "missions"
+        ],
+        "rows": [
+          [
+            "1950s",
+            0.3137254901960784,
+            51
+          ],
+          [
+            "1960s",
+            0.7906976744186046,
+            774
+          ],
+          [
+            "1970s",
+            0.9268774703557312,
+            1012
+          ],
+          [
+            "1980s",
+            0.936608557844691,
+            631
+          ],
+          [
+            "1990s",
+            0.9174454828660437,
+            642
+          ],
+          [
+            "2000s",
+            0.9324894514767933,
+            474
+          ],
+          [
+            "2010s",
+            0.9363905325443787,
+            676
+          ],
+          [
+            "2020s",
+            0.9047619047619048,
+            63
+          ]
+        ],
+        "row_count": 8,
+        "truncated": false
+      }
+    },
+    {
+      "id": "oi-agg-04",
+      "question": "How many missions were flown from each launch site country?",
+      "category": "aggregation_groupby",
+      "difficulty": "medium",
+      "expected_status": "supported",
+      "expected_tables": [
+        "missions",
+        "launch_sites"
+      ],
+      "expected_columns": [
+        "missions.launch_site_id",
+        "missions.mission_id",
+        "launch_sites.country"
+      ],
+      "expected_operation": "join_group_by_count",
+      "order_sensitive": false,
+      "reference_sql": "SELECT s.country, COUNT(m.mission_id) AS launches FROM missions m JOIN launch_sites s ON m.launch_site_id = s.launch_site_id GROUP BY s.country ORDER BY launches DESC",
+      "expected_result": {
+        "columns": [
+          "country",
+          "launches"
+        ],
+        "rows": [
+          [
+            "Russia",
+            1398
+          ],
+          [
+            "USA",
+            1344
+          ],
+          [
+            "Kazakhstan",
+            701
+          ],
+          [
+            "France",
+            303
+          ],
+          [
+            "China",
+            268
+          ],
+          [
+            "Japan",
+            126
+          ],
+          [
+            "India",
+            76
+          ],
+          [
+            "International Waters",
+            36
+          ],
+          [
+            "Iran",
+            14
+          ],
+          [
+            "New Zealand",
+            13
+          ],
+          [
+            "Israel",
+            11
+          ],
+          [
+            "Kenya",
+            9
+          ],
+          [
+            "Australia",
+            6
+          ],
+          [
+            "United States",
+            5
+          ],
+          [
+            "North Korea",
+            5
+          ],
+          [
+            "Brazil",
+            3
+          ],
+          [
+            "South Korea",
+            3
+          ],
+          [
+            "Spain",
+            2
+          ]
+        ],
+        "row_count": 18,
+        "truncated": false
+      }
+    },
+    {
+      "id": "oi-join-01",
+      "question": "Show the organization name and rocket model for the mission with mission_id 100.",
+      "category": "joins",
+      "difficulty": "easy",
+      "expected_status": "supported",
+      "expected_tables": [
+        "missions",
+        "organizations"
+      ],
+      "expected_columns": [
+        "missions.mission_id",
+        "missions.rocket_model",
+        "missions.organization_id",
+        "organizations.name"
+      ],
+      "expected_operation": "join_select",
+      "order_sensitive": false,
+      "reference_sql": "SELECT o.name AS organization, m.rocket_model FROM missions m JOIN organizations o ON m.organization_id = o.organization_id WHERE m.mission_id = 100",
+      "expected_result": {
+        "columns": [
+          "organization",
+          "rocket_model"
+        ],
+        "rows": [
+          [
+            "CASC",
+            "Long March 2D"
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false
+      }
+    },
+    {
+      "id": "oi-join-02",
+      "question": "Which launch site and country was used for missions flown by SpaceX?",
+      "category": "joins",
+      "difficulty": "medium",
+      "expected_status": "supported",
+      "expected_tables": [
+        "missions",
+        "organizations",
+        "launch_sites"
+      ],
+      "expected_columns": [
+        "missions.organization_id",
+        "missions.launch_site_id",
+        "organizations.name",
+        "launch_sites.name",
+        "launch_sites.country"
+      ],
+      "expected_operation": "multi_join_select",
+      "order_sensitive": false,
+      "reference_sql": "SELECT DISTINCT s.name AS site, s.country FROM missions m JOIN organizations o ON m.organization_id = o.organization_id JOIN launch_sites s ON m.launch_site_id = s.launch_site_id WHERE o.name = 'SpaceX' ORDER BY site",
+      "expected_result": {
+        "columns": [
+          "site",
+          "country"
+        ],
+        "rows": [
+          [
+            "LC-39A, Kennedy Space Center, Florida, USA",
+            "USA"
+          ],
+          [
+            "Omelek Island, Ronald Reagan Ballistic Missile Defense Test Site, Marshall Islands, USA",
+            "USA"
+          ],
+          [
+            "Pad A, Boca Chica, Texas, USA",
+            "USA"
+          ],
+          [
+            "SLC-40, Cape Canaveral AFS, Florida, USA",
+            "USA"
+          ],
+          [
+            "SLC-4E, Vandenberg AFB, California, USA",
+            "USA"
+          ]
+        ],
+        "row_count": 5,
+        "truncated": false
+      }
+    },
+    {
+      "id": "oi-join-03",
+      "question": "For each mission, show the organization name and the launch site country.",
+      "category": "joins",
+      "difficulty": "medium",
+      "expected_status": "supported",
+      "expected_tables": [
+        "missions",
+        "organizations",
+        "launch_sites"
+      ],
+      "expected_columns": [
+        "missions.mission_id",
+        "missions.organization_id",
+        "missions.launch_site_id",
+        "organizations.name",
+        "launch_sites.country"
+      ],
+      "expected_operation": "multi_join_select",
+      "order_sensitive": false,
+      "reference_sql": "SELECT m.mission_id, o.name AS organization, s.country FROM missions m JOIN organizations o ON m.organization_id = o.organization_id JOIN launch_sites s ON m.launch_site_id = s.launch_site_id ORDER BY m.mission_id LIMIT 100",
+      "expected_result": {
+        "columns": [
+          "mission_id",
+          "organization",
+          "country"
+        ],
+        "rows": [
+          [
+            1,
+            "SpaceX",
+            "USA"
+          ],
+          [
+            2,
+            "CASC",
+            "China"
+          ],
+          [
+            3,
+            "SpaceX",
+            "USA"
+          ],
+          [
+            4,
+            "Roscosmos",
+            "Kazakhstan"
+          ],
+          [
+            5,
+            "ULA",
+            "USA"
+          ],
+          [
+            6,
+            "CASC",
+            "China"
+          ],
+          [
+            7,
+            "Roscosmos",
+            "Kazakhstan"
+          ],
+          [
+            8,
+            "CASC",
+            "China"
+          ],
+          [
+            9,
+            "SpaceX",
+            "USA"
+          ],
+          [
+            10,
+            "JAXA",
+            "Japan"
+          ],
+          [
+            11,
+            "Northrop",
+            "USA"
+          ],
+          [
+            12,
+            "ExPace",
+            "China"
+          ],
+          [
+            13,
+            "CASC",
+            "China"
+          ],
+          [
+            14,
+            "IAI",
+            "Israel"
+          ],
+          [
+            15,
+            "CASC",
+            "China"
+          ],
+          [
+            16,
+            "Rocket Lab",
+            "New Zealand"
+          ],
+          [
+            17,
+            "CASC",
+            "China"
+          ],
+          [
+            18,
+            "SpaceX",
+            "USA"
+          ],
+          [
+            19,
+            "CASC",
+            "China"
+          ],
+          [
+            20,
+            "CASC",
+            "China"
+          ],
+          [
+            21,
+            "SpaceX",
+            "USA"
+          ],
+          [
+            22,
+            "Rocket Lab",
+            "New Zealand"
+          ],
+          [
+            23,
+            "CASC",
+            "China"
+          ],
+          [
+            24,
+            "SpaceX",
+            "USA"
+          ],
+          [
+            25,
+            "CASC",
+            "China"
+          ],
+          [
+            26,
+            "SpaceX",
+            "USA"
+          ],
+          [
+            27,
+            "CASC",
+            "China"
+          ],
+          [
+            28,
+            "Virgin Orbit",
+            "USA"
+          ],
+          [
+            29,
+            "VKS RF",
+            "Russia"
+          ],
+          [
+            30,
+            "MHI",
+            "Japan"
+          ],
+          [
+            31,
+            "ULA",
+            "USA"
+          ],
+          [
+            32,
+            "ExPace",
+            "China"
+          ],
+          [
+            33,
+            "CASC",
+            "China"
+          ],
+          [
+            34,
+            "Roscosmos",
+            "Kazakhstan"
+          ],
+          [
+            35,
+            "SpaceX",
+            "USA"
+          ],
+          [
+            36,
+            "IRGC",
+            "Iran"
+          ],
+          [
+            37,
+            "CASC",
+            "China"
+          ],
+          [
+            38,
+            "Roscosmos",
+            "Kazakhstan"
+          ],
+          [
+            39,
+            "ULA",
+            "USA"
+          ],
+          [
+            40,
+            "CASC",
+            "China"
+          ],
+          [
+            41,
+            "Arianespace",
+            "Kazakhstan"
+          ],
+          [
+            42,
+            "SpaceX",
+            "USA"
+          ],
+          [
+            43,
+            "VKS RF",
+            "Russia"
+          ],
+          [
+            44,
+            "CASC",
+            "China"
+          ],
+          [
+            45,
+            "CASC",
+            "China"
+          ],
+          [
+            46,
+            "SpaceX",
+            "USA"
+          ],
+          [
+            47,
+            "VKS RF",
+            "Russia"
+          ],
+          [
+            48,
+            "CASC",
+            "China"
+          ],
+          [
+            49,
+            "Arianespace",
+            "France"
+          ],
+          [
+            50,
+            "SpaceX",
+            "USA"
+          ],
+          [
+            51,
+            "Northrop",
+            "USA"
+          ],
+          [
+            52,
+            "ULA",
+            "USA"
+          ],
+          [
+            53,
+            "ISA",
+            "Iran"
+          ],
+          [
+            54,
+            "MHI",
+            "Japan"
+          ],
+          [
+            55,
+            "Arianespace",
+            "Kazakhstan"
+          ],
+          [
+            56,
+            "Rocket Lab",
+            "New Zealand"
+          ],
+          [
+            57,
+            "SpaceX",
+            "USA"
+          ],
+          [
+            58,
+            "SpaceX",
+            "USA"
+          ],
+          [
+            59,
+            "Arianespace",
+            "France"
+          ],
+          [
+            60,
+            "ExPace",
+            "China"
+          ],
+          [
+            61,
+            "CASC",
+            "China"
+          ],
+          [
+            62,
+            "CASC",
+            "China"
+          ],
+          [
+            63,
+            "SpaceX",
+            "USA"
+          ],
+          [
+            64,
+            "CASC",
+            "China"
+          ],
+          [
+            65,
+            "VKS RF",
+            "Russia"
+          ],
+          [
+            66,
+            "Roscosmos",
+            "Kazakhstan"
+          ],
+          [
+            67,
+            "ULA",
+            "USA"
+          ],
+          [
+            68,
+            "CASC",
+            "China"
+          ],
+          [
+            69,
+            "Arianespace",
+            "France"
+          ],
+          [
+            70,
+            "SpaceX",
+            "USA"
+          ],
+          [
+            71,
+            "CASC",
+            "China"
+          ],
+          [
+            72,
+            "Blue Origin",
+            "USA"
+          ],
+          [
+            73,
+            "ISRO",
+            "India"
+          ],
+          [
+            74,
+            "VKS RF",
+            "Russia"
+          ],
+          [
+            75,
+            "ExPace",
+            "China"
+          ],
+          [
+            76,
+            "ExPace",
+            "China"
+          ],
+          [
+            77,
+            "Roscosmos",
+            "Kazakhstan"
+          ],
+          [
+            78,
+            "Rocket Lab",
+            "New Zealand"
+          ],
+          [
+            79,
+            "SpaceX",
+            "USA"
+          ],
+          [
+            80,
+            "CASC",
+            "China"
+          ],
+          [
+            81,
+            "ISRO",
+            "India"
+          ],
+          [
+            82,
+            "Arianespace",
+            "France"
+          ],
+          [
+            83,
+            "VKS RF",
+            "Russia"
+          ],
+          [
+            84,
+            "CASC",
+            "China"
+          ],
+          [
+            85,
+            "ExPace",
+            "China"
+          ],
+          [
+            86,
+            "CASC",
+            "China"
+          ],
+          [
+            87,
+            "ExPace",
+            "China"
+          ],
+          [
+            88,
+            "SpaceX",
+            "USA"
+          ],
+          [
+            89,
+            "CASC",
+            "China"
+          ],
+          [
+            90,
+            "CASC",
+            "China"
+          ],
+          [
+            91,
+            "Northrop",
+            "USA"
+          ],
+          [
+            92,
+            "Exos",
+            "United States"
+          ],
+          [
+            93,
+            "CASC",
+            "China"
+          ],
+          [
+            94,
+            "Rocket Lab",
+            "New Zealand"
+          ],
+          [
+            95,
+            "Northrop",
+            "USA"
+          ],
+          [
+            96,
+            "ILS",
+            "Kazakhstan"
+          ],
+          [
+            97,
+            "CASC",
+            "China"
+          ],
+          [
+            98,
+            "VKS RF",
+            "Russia"
+          ],
+          [
+            99,
+            "Roscosmos",
+            "Kazakhstan"
+          ],
+          [
+            100,
+            "CASC",
+            "China"
+          ]
+        ],
+        "row_count": 100,
+        "truncated": false
+      }
+    },
+    {
+      "id": "oi-join-04",
+      "question": "How many missions has each organization launched from each launch site?",
+      "category": "joins",
+      "difficulty": "hard",
+      "expected_status": "supported",
+      "expected_tables": [
+        "missions",
+        "organizations",
+        "launch_sites"
+      ],
+      "expected_columns": [
+        "missions.organization_id",
+        "missions.launch_site_id",
+        "organizations.name",
+        "launch_sites.name",
+        "missions.mission_id"
+      ],
+      "expected_operation": "multi_join_group_by_count",
+      "order_sensitive": false,
+      "reference_sql": "SELECT o.name AS organization, s.name AS site, COUNT(m.mission_id) AS launches FROM missions m JOIN organizations o ON m.organization_id = o.organization_id JOIN launch_sites s ON m.launch_site_id = s.launch_site_id GROUP BY o.name, s.name ORDER BY launches DESC LIMIT 20",
+      "expected_result": {
+        "columns": [
+          "organization",
+          "site",
+          "launches"
+        ],
+        "rows": [
+          [
+            "RVSN USSR",
+            "Site 31/6, Baikonur Cosmodrome, Kazakhstan",
+            212
+          ],
+          [
+            "RVSN USSR",
+            "Site 41/1, Plesetsk Cosmodrome, Russia",
+            198
+          ],
+          [
+            "RVSN USSR",
+            "Site 132/2, Plesetsk Cosmodrome, Russia",
+            174
+          ],
+          [
+            "RVSN USSR",
+            "Site 1/5, Baikonur Cosmodrome, Kazakhstan",
+            174
+          ],
+          [
+            "RVSN USSR",
+            "Site 43/4, Plesetsk Cosmodrome, Russia",
+            171
+          ],
+          [
+            "RVSN USSR",
+            "Site 132/1, Plesetsk Cosmodrome, Russia",
+            170
+          ],
+          [
+            "RVSN USSR",
+            "Site 43/3, Plesetsk Cosmodrome, Russia",
+            123
+          ],
+          [
+            "RVSN USSR",
+            "Site 133/3, Plesetsk Cosmodrome, Russia",
+            121
+          ],
+          [
+            "Arianespace",
+            "ELA-2, Guiana Space Centre, French Guiana, France",
+            117
+          ],
+          [
+            "Arianespace",
+            "ELA-3, Guiana Space Centre, French Guiana, France",
+            106
+          ],
+          [
+            "NASA",
+            "LC-39A, Kennedy Space Center, Florida, USA",
+            97
+          ],
+          [
+            "MHI",
+            "LA-Y1, Tanegashima Space Center, Japan",
+            72
+          ],
+          [
+            "RVSN USSR",
+            "Site 86/1, Kapustin Yar, Russia",
+            68
+          ],
+          [
+            "ULA",
+            "SLC-41, Cape Canaveral AFS, Florida, USA",
+            62
+          ],
+          [
+            "CASC",
+            "LC-2, Xichang Satellite Launch Center, China",
+            60
+          ],
+          [
+            "NASA",
+            "LC-39B, Kennedy Space Center, Florida, USA",
+            56
+          ],
+          [
+            "SpaceX",
+            "SLC-40, Cape Canaveral AFS, Florida, USA",
+            56
+          ],
+          [
+            "RVSN USSR",
+            "Site 90/20, Baikonur Cosmodrome, Kazakhstan",
+            55
+          ],
+          [
+            "US Air Force",
+            "SLC-4W, Vandenberg AFB, California, USA",
+            54
+          ],
+          [
+            "Boeing",
+            "SLC-17A, Cape Canaveral AFS, Florida, USA",
+            53
+          ]
+        ],
+        "row_count": 20,
+        "truncated": false
+      }
+    },
+    {
+      "id": "oi-mta-01",
+      "question": "For each organization, show the total number of launches and the mission success rate.",
+      "category": "multi_table_analysis",
+      "difficulty": "medium",
+      "expected_status": "supported",
+      "expected_tables": [
+        "missions",
+        "organizations"
+      ],
+      "expected_columns": [
+        "missions.organization_id",
+        "missions.mission_id",
+        "missions.is_success",
+        "organizations.name"
+      ],
+      "expected_operation": "join_group_by_avg",
+      "order_sensitive": false,
+      "reference_sql": "SELECT o.name AS organization, COUNT(m.mission_id) AS launches, AVG(m.is_success) AS success_rate FROM missions m JOIN organizations o ON m.organization_id = o.organization_id GROUP BY o.name ORDER BY launches DESC",
+      "expected_result": {
+        "columns": [
+          "organization",
+          "launches",
+          "success_rate"
+        ],
+        "rows": [
+          [
+            "RVSN USSR",
+            1777,
+            0.9082723691615081
+          ],
+          [
+            "Arianespace",
+            279,
+            0.96415770609319
+          ],
+          [
+            "General Dynamics",
+            251,
+            0.8087649402390438
+          ],
+          [
+            "CASC",
+            250,
+            0.92
+          ],
+          [
+            "NASA",
+            203,
+            0.916256157635468
+          ],
+          [
+            "VKS RF",
+            201,
+            0.9353233830845771
+          ],
+          [
+            "US Air Force",
+            161,
+            0.8012422360248447
+          ],
+          [
+            "ULA",
+            140,
+            0.9928571428571429
+          ],
+          [
+            "Boeing",
+            136,
+            0.9632352941176471
+          ],
+          [
+            "Martin Marietta",
+            114,
+            0.8771929824561403
+          ],
+          [
+            "SpaceX",
+            100,
+            0.94
+          ],
+          [
+            "MHI",
+            84,
+            0.9523809523809523
+          ],
+          [
+            "Northrop",
+            83,
+            0.891566265060241
+          ],
+          [
+            "Lockheed",
+            79,
+            0.9367088607594937
+          ],
+          [
+            "ISRO",
+            76,
+            0.8289473684210527
+          ],
+          [
+            "Roscosmos",
+            55,
+            0.9272727272727272
+          ],
+          [
+            "ILS",
+            46,
+            0.9782608695652174
+          ],
+          [
+            "Sea Launch",
+            36,
+            0.9166666666666666
+          ],
+          [
+            "ISAS",
+            30,
+            0.8666666666666667
+          ],
+          [
+            "Kosmotras",
+            22,
+            0.9545454545454546
+          ],
+          [
+            "US Navy",
+            17,
+            0.11764705882352941
+          ],
+          [
+            "ESA",
+            13,
+            0.6923076923076923
+          ],
+          [
+            "Rocket Lab",
+            13,
+            0.8461538461538461
+          ],
+          [
+            "Eurockot",
+            13,
+            0.9230769230769231
+          ],
+          [
+            "ISA",
+            13,
+            0.3076923076923077
+          ],
+          [
+            "Blue Origin",
+            12,
+            1.0
+          ],
+          [
+            "IAI",
+            11,
+            0.8181818181818182
+          ],
+          [
+            "ExPace",
+            10,
+            0.9
+          ],
+          [
+            "ASI",
+            9,
+            1.0
+          ],
+          [
+            "CNES",
+            8,
+            0.75
+          ],
+          [
+            "AMBA",
+            8,
+            0.5
+          ],
+          [
+            "MITT",
+            7,
+            0.8571428571428571
+          ],
+          [
+            "Land Launch",
+            7,
+            0.8571428571428571
+          ],
+          [
+            "JAXA",
+            7,
+            0.8571428571428571
+          ],
+          [
+            "KCST",
+            5,
+            0.4
+          ],
+          [
+            "UT",
+            5,
+            0.2
+          ],
+          [
+            "CASIC",
+            5,
+            0.6
+          ],
+          [
+            "CECLES",
+            4,
+            0.25
+          ],
+          [
+            "Exos",
+            4,
+            0.0
+          ],
+          [
+            "Arm??e de l'Air",
+            4,
+            0.75
+          ],
+          [
+            "AEB",
+            3,
+            0.0
+          ],
+          [
+            "SRC",
+            3,
+            0.6666666666666666
+          ],
+          [
+            "KARI",
+            3,
+            0.3333333333333333
+          ],
+          [
+            "Yuzhmash",
+            2,
+            1.0
+          ],
+          [
+            "RAE",
+            2,
+            0.5
+          ],
+          [
+            "OKB-586",
+            2,
+            1.0
+          ],
+          [
+            "Khrunichev",
+            1,
+            1.0
+          ],
+          [
+            "Douglas",
+            1,
+            1.0
+          ],
+          [
+            "EER",
+            1,
+            0.0
+          ],
+          [
+            "Virgin Orbit",
+            1,
+            0.0
+          ],
+          [
+            "i-Space",
+            1,
+            1.0
+          ],
+          [
+            "IRGC",
+            1,
+            1.0
+          ],
+          [
+            "Landspace",
+            1,
+            0.0
+          ],
+          [
+            "Sandia",
+            1,
+            0.0
+          ],
+          [
+            "Starsem",
+            1,
+            1.0
+          ],
+          [
+            "OneSpace",
+            1,
+            0.0
+          ]
+        ],
+        "row_count": 56,
+        "truncated": false
+      }
+    },
+    {
+      "id": "oi-mta-02",
+      "question": "Which launch sites have the highest mission success rate, with at least 20 missions?",
+      "category": "multi_table_analysis",
+      "difficulty": "hard",
+      "expected_status": "supported",
+      "expected_tables": [
+        "missions",
+        "launch_sites"
+      ],
+      "expected_columns": [
+        "missions.launch_site_id",
+        "missions.is_success",
+        "missions.mission_id",
+        "launch_sites.name",
+        "launch_sites.country"
+      ],
+      "expected_operation": "join_group_by_avg_having",
+      "order_sensitive": true,
+      "reference_sql": "SELECT s.name AS site, s.country, COUNT(m.mission_id) AS launches, AVG(m.is_success) AS success_rate FROM missions m JOIN launch_sites s ON m.launch_site_id = s.launch_site_id GROUP BY s.name, s.country HAVING COUNT(m.mission_id) >= 20 ORDER BY success_rate DESC LIMIT 10",
+      "expected_result": {
+        "columns": [
+          "site",
+          "country",
+          "launches",
+          "success_rate"
+        ],
+        "rows": [
+          [
+            "LC-7, Taiyuan Satellite Launch Center, China",
+            "China",
+            22,
+            1.0
+          ],
+          [
+            "SLC-2W, Vandenberg AFB, California, USA",
+            "USA",
+            49,
+            1.0
+          ],
+          [
+            "Site 90/20, Baikonur Cosmodrome, Kazakhstan",
+            "Kazakhstan",
+            69,
+            1.0
+          ],
+          [
+            "Site 9401 (SLS-2), Jiuquan Satellite Launch Center, China",
+            "China",
+            36,
+            1.0
+          ],
+          [
+            "LC-39B, Kennedy Space Center, Florida, USA",
+            "USA",
+            56,
+            1.0
+          ],
+          [
+            "Site 16/2, Plesetsk Cosmodrome, Russia",
+            "Russia",
+            51,
+            0.9803921568627451
+          ],
+          [
+            "LC-39A, Kennedy Space Center, Florida, USA",
+            "USA",
+            120,
+            0.975
+          ],
+          [
+            "ELA-2, Guiana Space Centre, French Guiana, France",
+            "France",
+            118,
+            0.9745762711864406
+          ],
+          [
+            "SLC-37B, Cape Canaveral AFS, Florida, USA",
+            "USA",
+            39,
+            0.9743589743589743
+          ],
+          [
+            "ELS, Guiana Space Centre, French Guiana, France",
+            "France",
+            23,
+            0.9565217391304348
+          ]
+        ],
+        "row_count": 10,
+        "truncated": false
+      }
+    },
+    {
+      "id": "oi-mta-03",
+      "question": "Show each organization's MRI score together with its name and total launches.",
+      "category": "multi_table_analysis",
+      "difficulty": "medium",
+      "expected_status": "supported",
+      "expected_tables": [
+        "organization_mri",
+        "organizations"
+      ],
+      "expected_columns": [
+        "organization_mri.organization_id",
+        "organization_mri.mri",
+        "organization_mri.total_launches",
+        "organizations.name"
+      ],
+      "expected_operation": "join_select",
+      "order_sensitive": true,
+      "reference_sql": "SELECT r.organization_name, r.mri, r.total_launches, o.name AS org_name FROM organization_mri r JOIN organizations o ON r.organization_id = o.organization_id ORDER BY r.mri DESC",
+      "expected_result": {
+        "columns": [
+          "organization_name",
+          "mri",
+          "total_launches",
+          "org_name"
+        ],
+        "rows": [
+          [
+            "RVSN USSR",
+            0.9136,
+            1777,
+            "RVSN USSR"
+          ],
+          [
+            "Arianespace",
+            0.7748,
+            279,
+            "Arianespace"
+          ],
+          [
+            "CASC",
+            0.7684,
+            250,
+            "CASC"
+          ],
+          [
+            "NASA",
+            0.7642,
+            203,
+            "NASA"
+          ],
+          [
+            "MHI",
+            0.7613,
+            84,
+            "MHI"
+          ],
+          [
+            "Roscosmos",
+            0.7497,
+            55,
+            "Roscosmos"
+          ],
+          [
+            "Yuzhmash",
+            0.7428,
+            2,
+            "Yuzhmash"
+          ],
+          [
+            "ASI",
+            0.7418,
+            9,
+            "ASI"
+          ],
+          [
+            "ULA",
+            0.7385,
+            140,
+            "ULA"
+          ],
+          [
+            "ILS",
+            0.7363,
+            46,
+            "ILS"
+          ],
+          [
+            "VKS RF",
+            0.7311,
+            201,
+            "VKS RF"
+          ],
+          [
+            "Boeing",
+            0.7229,
+            136,
+            "Boeing"
+          ],
+          [
+            "Blue Origin",
+            0.7106,
+            12,
+            "Blue Origin"
+          ],
+          [
+            "OKB-586",
+            0.7039,
+            2,
+            "OKB-586"
+          ],
+          [
+            "Kosmotras",
+            0.7021,
+            22,
+            "Kosmotras"
+          ],
+          [
+            "i-Space",
+            0.702,
+            1,
+            "i-Space"
+          ],
+          [
+            "Douglas",
+            0.702,
+            1,
+            "Douglas"
+          ],
+          [
+            "IRGC",
+            0.702,
+            1,
+            "IRGC"
+          ],
+          [
+            "Khrunichev",
+            0.702,
+            1,
+            "Khrunichev"
+          ],
+          [
+            "Starsem",
+            0.702,
+            1,
+            "Starsem"
+          ],
+          [
+            "SpaceX",
+            0.697,
+            100,
+            "SpaceX"
+          ],
+          [
+            "Lockheed",
+            0.6942,
+            79,
+            "Lockheed"
+          ],
+          [
+            "Northrop",
+            0.6908,
+            83,
+            "Northrop"
+          ],
+          [
+            "Eurockot",
+            0.6828,
+            13,
+            "Eurockot"
+          ],
+          [
+            "Martin Marietta",
+            0.6824,
+            114,
+            "Martin Marietta"
+          ],
+          [
+            "ISAS",
+            0.6786,
+            30,
+            "ISAS"
+          ],
+          [
+            "Sea Launch",
+            0.6753,
+            36,
+            "Sea Launch"
+          ],
+          [
+            "ISRO",
+            0.6647,
+            76,
+            "ISRO"
+          ],
+          [
+            "General Dynamics",
+            0.6629,
+            251,
+            "General Dynamics"
+          ],
+          [
+            "ExPace",
+            0.6385,
+            10,
+            "ExPace"
+          ],
+          [
+            "IAI",
+            0.6351,
+            11,
+            "IAI"
+          ],
+          [
+            "US Air Force",
+            0.629,
+            161,
+            "US Air Force"
+          ],
+          [
+            "MITT",
+            0.6267,
+            7,
+            "MITT"
+          ],
+          [
+            "Land Launch",
+            0.6193,
+            7,
+            "Land Launch"
+          ],
+          [
+            "JAXA",
+            0.6156,
+            7,
+            "JAXA"
+          ],
+          [
+            "Rocket Lab",
+            0.6012,
+            13,
+            "Rocket Lab"
+          ],
+          [
+            "ESA",
+            0.549,
+            13,
+            "ESA"
+          ],
+          [
+            "CNES",
+            0.537,
+            8,
+            "CNES"
+          ],
+          [
+            "Arm??e de l'Air",
+            0.531,
+            4,
+            "Arm??e de l'Air"
+          ],
+          [
+            "SRC",
+            0.4837,
+            3,
+            "SRC"
+          ],
+          [
+            "CASIC",
+            0.4502,
+            5,
+            "CASIC"
+          ],
+          [
+            "AMBA",
+            0.3694,
+            8,
+            "AMBA"
+          ],
+          [
+            "RAE",
+            0.3539,
+            2,
+            "RAE"
+          ],
+          [
+            "KCST",
+            0.3157,
+            5,
+            "KCST"
+          ],
+          [
+            "KARI",
+            0.2429,
+            3,
+            "KARI"
+          ],
+          [
+            "ISA",
+            0.2409,
+            13,
+            "ISA"
+          ],
+          [
+            "CECLES",
+            0.1829,
+            4,
+            "CECLES"
+          ],
+          [
+            "UT",
+            0.1498,
+            5,
+            "UT"
+          ],
+          [
+            "US Navy",
+            0.0898,
+            17,
+            "US Navy"
+          ],
+          [
+            "AEB",
+            0.0133,
+            3,
+            "AEB"
+          ],
+          [
+            "Exos",
+            0.0042,
+            4,
+            "Exos"
+          ],
+          [
+            "OneSpace",
+            0.002,
+            1,
+            "OneSpace"
+          ],
+          [
+            "Landspace",
+            0.002,
+            1,
+            "Landspace"
+          ],
+          [
+            "EER",
+            0.002,
+            1,
+            "EER"
+          ],
+          [
+            "Virgin Orbit",
+            0.002,
+            1,
+            "Virgin Orbit"
+          ],
+          [
+            "Sandia",
+            0.002,
+            1,
+            "Sandia"
+          ]
+        ],
+        "row_count": 56,
+        "truncated": false
+      }
+    },
+    {
+      "id": "oi-rank-01",
+      "question": "Which 10 organizations have launched the most missions?",
+      "category": "sorting_ranking_limit",
+      "difficulty": "easy",
+      "expected_status": "supported",
+      "expected_tables": [
+        "missions",
+        "organizations"
+      ],
+      "expected_columns": [
+        "missions.organization_id",
+        "missions.mission_id",
+        "organizations.name"
+      ],
+      "expected_operation": "join_group_by_count_order_limit",
+      "order_sensitive": true,
+      "reference_sql": "SELECT o.name AS organization, COUNT(m.mission_id) AS launches FROM missions m JOIN organizations o ON m.organization_id = o.organization_id GROUP BY o.name ORDER BY launches DESC LIMIT 10",
+      "expected_result": {
+        "columns": [
+          "organization",
+          "launches"
+        ],
+        "rows": [
+          [
+            "RVSN USSR",
+            1777
+          ],
+          [
+            "Arianespace",
+            279
+          ],
+          [
+            "General Dynamics",
+            251
+          ],
+          [
+            "CASC",
+            250
+          ],
+          [
+            "NASA",
+            203
+          ],
+          [
+            "VKS RF",
+            201
+          ],
+          [
+            "US Air Force",
+            161
+          ],
+          [
+            "ULA",
+            140
+          ],
+          [
+            "Boeing",
+            136
+          ],
+          [
+            "Martin Marietta",
+            114
+          ]
+        ],
+        "row_count": 10,
+        "truncated": false
+      }
+    },
+    {
+      "id": "oi-rank-02",
+      "question": "What are the top 5 most expensive missions by cost?",
+      "category": "sorting_ranking_limit",
+      "difficulty": "medium",
+      "expected_status": "supported",
+      "expected_tables": [
+        "missions"
+      ],
+      "expected_columns": [
+        "missions.cost_usd_millions",
+        "missions.payload_name",
+        "missions.mission_id"
+      ],
+      "expected_operation": "order_limit",
+      "order_sensitive": true,
+      "reference_sql": "SELECT payload_name, cost_usd_millions, launch_year FROM missions WHERE cost_usd_millions IS NOT NULL ORDER BY cost_usd_millions DESC LIMIT 5",
+      "expected_result": {
+        "columns": [
+          "payload_name",
+          "cost_usd_millions",
+          "launch_year"
+        ],
+        "rows": [
+          [
+            "Polyus Space Station",
+            5000.0,
+            1987
+          ],
+          [
+            "Buran",
+            5000.0,
+            1988
+          ],
+          [
+            "Apollo 4",
+            1160.0,
+            1967
+          ],
+          [
+            "Apollo 6",
+            1160.0,
+            1968
+          ],
+          [
+            "Apollo 8",
+            1160.0,
+            1968
+          ]
+        ],
+        "row_count": 5,
+        "truncated": false
+      }
+    },
+    {
+      "id": "oi-date-01",
+      "question": "How many missions were launched in each year from 2015 to 2020?",
+      "category": "date_conditional",
+      "difficulty": "medium",
+      "expected_status": "supported",
+      "expected_tables": [
+        "missions"
+      ],
+      "expected_columns": [
+        "missions.launch_year",
+        "missions.mission_id"
+      ],
+      "expected_operation": "filter_group_by_count",
+      "order_sensitive": true,
+      "reference_sql": "SELECT launch_year, COUNT(*) AS missions FROM missions WHERE launch_year BETWEEN 2015 AND 2020 GROUP BY launch_year ORDER BY launch_year",
+      "expected_result": {
+        "columns": [
+          "launch_year",
+          "missions"
+        ],
+        "rows": [
+          [
+            2015,
+            52
+          ],
+          [
+            2016,
+            90
+          ],
+          [
+            2017,
+            92
+          ],
+          [
+            2018,
+            117
+          ],
+          [
+            2019,
+            109
+          ],
+          [
+            2020,
+            63
+          ]
+        ],
+        "row_count": 6,
+        "truncated": false
+      }
+    },
+    {
+      "id": "oi-date-02",
+      "question": "Which missions did SpaceX launch in 2020 and were they successful?",
+      "category": "date_conditional",
+      "difficulty": "medium",
+      "expected_status": "supported",
+      "expected_tables": [
+        "missions",
+        "organizations"
+      ],
+      "expected_columns": [
+        "missions.organization_id",
+        "missions.launch_year",
+        "missions.is_success",
+        "missions.mission_status",
+        "missions.payload_name",
+        "organizations.name"
+      ],
+      "expected_operation": "join_filter_select",
+      "order_sensitive": false,
+      "reference_sql": "SELECT m.payload_name, m.mission_status, m.is_success, m.launch_datetime FROM missions m JOIN organizations o ON m.organization_id = o.organization_id WHERE o.name = 'SpaceX' AND m.launch_year = 2020 ORDER BY m.launch_datetime",
+      "expected_result": {
+        "columns": [
+          "payload_name",
+          "mission_status",
+          "is_success",
+          "launch_datetime"
+        ],
+        "rows": [
+          [
+            "Starlink V1 L2",
+            "Success",
+            1,
+            "2020-01-07T02:19:00+00:00"
+          ],
+          [
+            "Crew Dragon Inflight Abort Test",
+            "Success",
+            1,
+            "2020-01-19T15:30:00+00:00"
+          ],
+          [
+            "Starlink V1 L3",
+            "Success",
+            1,
+            "2020-01-29T14:06:00+00:00"
+          ],
+          [
+            "Starlink V1 L4",
+            "Success",
+            1,
+            "2020-02-17T15:05:00+00:00"
+          ],
+          [
+            "CRS-20",
+            "Success",
+            1,
+            "2020-03-07T04:50:00+00:00"
+          ],
+          [
+            "Starlink V1 L5",
+            "Success",
+            1,
+            "2020-03-18T12:16:00+00:00"
+          ],
+          [
+            "Starlink V1 L6",
+            "Success",
+            1,
+            "2020-04-22T19:30:00+00:00"
+          ],
+          [
+            "SpaceX Demo-2",
+            "Success",
+            1,
+            "2020-05-30T19:22:00+00:00"
+          ],
+          [
+            "Starlink V1 L7",
+            "Success",
+            1,
+            "2020-06-04T01:25:00+00:00"
+          ],
+          [
+            "Starlink V1 L8 & SkySat 16 to 18",
+            "Success",
+            1,
+            "2020-06-13T09:21:00+00:00"
+          ],
+          [
+            "GPS III SV03",
+            "Success",
+            1,
+            "2020-06-30T20:10:00+00:00"
+          ],
+          [
+            "ANASIS-II",
+            "Success",
+            1,
+            "2020-07-20T21:30:00+00:00"
+          ],
+          [
+            "150 Meter Hop",
+            "Success",
+            1,
+            "2020-08-04T23:57:00+00:00"
+          ],
+          [
+            "Starlink V1 L9 & BlackSky",
+            "Success",
+            1,
+            "2020-08-07T05:12:00+00:00"
+          ]
+        ],
+        "row_count": 14,
+        "truncated": false
+      }
+    },
+    {
+      "id": "oi-cx-01",
+      "question": "Which organizations have the highest Mission Reliability Index (MRI)?",
+      "category": "complex_analytical",
+      "difficulty": "hard",
+      "expected_status": "supported",
+      "expected_tables": [
+        "organization_mri"
+      ],
+      "expected_columns": [
+        "organization_mri.mri",
+        "organization_mri.organization_name",
+        "organization_mri.success_rate",
+        "organization_mri.total_launches"
+      ],
+      "expected_operation": "order_limit",
+      "order_sensitive": true,
+      "reference_sql": "SELECT organization_name, mri, success_rate, total_launches, operational_years FROM organization_mri ORDER BY mri DESC LIMIT 10",
+      "expected_result": {
+        "columns": [
+          "organization_name",
+          "mri",
+          "success_rate",
+          "total_launches",
+          "operational_years"
+        ],
+        "rows": [
+          [
+            "RVSN USSR",
+            0.9136,
+            0.9083,
+            1777,
+            42
+          ],
+          [
+            "Arianespace",
+            0.7748,
+            0.9642,
+            279,
+            37
+          ],
+          [
+            "CASC",
+            0.7684,
+            0.92,
+            250,
+            52
+          ],
+          [
+            "NASA",
+            0.7642,
+            0.9163,
+            203,
+            54
+          ],
+          [
+            "MHI",
+            0.7613,
+            0.9524,
+            84,
+            46
+          ],
+          [
+            "Roscosmos",
+            0.7497,
+            0.9273,
+            55,
+            51
+          ],
+          [
+            "Yuzhmash",
+            0.7428,
+            1.0,
+            2,
+            23
+          ],
+          [
+            "ASI",
+            0.7418,
+            1.0,
+            9,
+            22
+          ],
+          [
+            "ULA",
+            0.7385,
+            0.9929,
+            140,
+            15
+          ],
+          [
+            "ILS",
+            0.7363,
+            0.9783,
+            46,
+            25
+          ]
+        ],
+        "row_count": 10,
+        "truncated": false
+      }
+    },
+    {
+      "id": "oi-cx-02",
+      "question": "How has the mission success rate trended by decade, and which decade performed best?",
+      "category": "complex_analytical",
+      "difficulty": "hard",
+      "expected_status": "supported",
+      "expected_tables": [
+        "missions"
+      ],
+      "expected_columns": [
+        "missions.launch_decade",
+        "missions.is_success"
+      ],
+      "expected_operation": "group_by_avg_order",
+      "order_sensitive": false,
+      "reference_sql": "SELECT launch_decade, COUNT(*) AS missions, AVG(is_success) AS success_rate FROM missions GROUP BY launch_decade ORDER BY success_rate DESC",
+      "expected_result": {
+        "columns": [
+          "launch_decade",
+          "missions",
+          "success_rate"
+        ],
+        "rows": [
+          [
+            "1980s",
+            631,
+            0.936608557844691
+          ],
+          [
+            "2010s",
+            676,
+            0.9363905325443787
+          ],
+          [
+            "2000s",
+            474,
+            0.9324894514767933
+          ],
+          [
+            "1970s",
+            1012,
+            0.9268774703557312
+          ],
+          [
+            "1990s",
+            642,
+            0.9174454828660437
+          ],
+          [
+            "2020s",
+            63,
+            0.9047619047619048
+          ],
+          [
+            "1960s",
+            774,
+            0.7906976744186046
+          ],
+          [
+            "1950s",
+            51,
+            0.3137254901960784
+          ]
+        ],
+        "row_count": 8,
+        "truncated": false
+      }
+    }
+  ]
+}

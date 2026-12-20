@@ -3,8 +3,15 @@ import { Database } from 'lucide-react'
 const DATASETS = [
   {
     name: 'Chinook',
+    id: 'chinook',
     description: 'Sample music store database — artists, albums, tracks, customers, invoices.',
     source: 'PostgreSQL · bundled sample',
+  },
+  {
+    name: 'OrbitIQ',
+    id: 'orbitiq',
+    description: 'Space mission intelligence — organizations, launch sites, missions, and the Mission Reliability Index (MRI).',
+    source: 'PostgreSQL · bundled dataset (4,323 missions, 1957–2020)',
   },
 ]
 
@@ -18,7 +25,7 @@ export default function DatasetsPage() {
 
       <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(320px, 100%), 1fr))' }}>
         {DATASETS.map((d) => (
-          <div key={d.name} className="dl-card p-5">
+          <div key={d.id} className="dl-card p-5">
             <div className="flex items-center gap-3 mb-2">
               <div
                 className="flex items-center justify-center rounded-lg"

@@ -77,8 +77,13 @@ def validate_dataset(
     ids = [c.get("id") for c in cases]
     if len(ids) != len(set(ids)):
         issues.append("duplicate case ids")
-    if len(cases) != 30:
-        issues.append(f"expected 30 cases, found {len(cases)}")
+
+    # Stage 13: datasets may declare their own cardinality expectations.
+    # Absent declarations fall back to the original 30-case Chinook rules.
+    expected_total = dataset.get("expected_case_count", 30)
+    expected_categories = dataset.get("expected_category_counts") or EXPECTED_CATEGORY_COUNTS
+    if len(cases) != expected_total:
+        issues.append(f"expected {expected_total} cases, found {len(cases)}")
 
     category_counts: Dict[str, int] = {}
     tables_lower = {t.lower() for t in known_tables} if known_tables else None
@@ -132,7 +137,7 @@ def validate_dataset(
             ):
                 issues.append(f"{cid}: malformed expected_result")
 
-    for cat, expected_count in EXPECTED_CATEGORY_COUNTS.items():
+    for cat, expected_count in expected_categories.items():
         actual = category_counts.get(cat, 0)
         if actual != expected_count:
             issues.append(
@@ -585,11 +590,12 @@ _FK_INLINE_RE = re.compile(
 )
 
 
-def parse_chinook_schema_ddl(path: Path = _CHINOOK_DDL_PATH) -> Dict[str, Any]:
+def parse_schema_ddl(path: Path) -> Dict[str, Any]:
     """
-    Parse db/init/03_chinook_schema.sql into a catalog:
+    Parse a CREATE TABLE DDL file into a catalog:
         {"tables": {name: [columns]}, "foreign_keys": [(table, col, ref_table, ref_col)]}
     Used for offline dataset/reference-SQL validation without a database.
+    `path` selects the dataset's schema file (Chinook or OrbitIQ).
     """
     text = Path(path).read_text(encoding="utf-8")
     tables: Dict[str, List[str]] = {}
@@ -616,3 +622,8 @@ def parse_chinook_schema_ddl(path: Path = _CHINOOK_DDL_PATH) -> Dict[str, Any]:
                 )
         tables[table_name] = columns
     return {"tables": tables, "foreign_keys": foreign_keys}
+
+
+def parse_chinook_schema_ddl(path: Path = _CHINOOK_DDL_PATH) -> Dict[str, Any]:
+    """Backward-compatible alias for the Chinook DDL catalog."""
+    return parse_schema_ddl(path)

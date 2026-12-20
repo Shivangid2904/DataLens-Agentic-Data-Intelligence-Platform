@@ -114,9 +114,11 @@ DataLens separates document ingestion and retrieval artifacts into five distinct
 
 ---
 
-## 7. Database Interaction & MCP Integration *(Planned — Stages 5, 8)*
+## 7. Database Interaction & MCP Integration *(Implemented — Stages 5, 8; Multi-Database — Stage 13)*
 
-- **PostgreSQL 16 + `pgvector`:** Stores both structured relational datasets (Chinook initially; OrbitIQ in Stage 13) and vector embeddings for schemas and supporting business documents.
+- **PostgreSQL 16 + `pgvector`:** Stores both structured relational datasets and vector embeddings for schemas and supporting business documents. Stage 13 runs **two independent databases in one cluster**: `datalens` (Chinook) and `orbitiq` (space-mission intelligence). Each database gets its own schema introspector, retrieval corpus (`data/corpus/<dataset>/`), retriever, and `TextToSQLPipeline` context — assembled per dataset by `backend/src/mcp_servers/context.py` and keyed by dataset identifier in `backend/src/datasets.py` (`DATASET_PROFILES`).
+- **Per-database configuration & engines:** `backend/src/db/config.py` resolves independent admin/reader DSNs per dataset (`{DATASET}_ADMIN_URL`/`{DATASET}_READER_URL` or `{DATASET}_POSTGRES_*` component vars; Chinook additionally honours the legacy unprefixed vars). `backend/src/db/engine.py` pools engines per `(role, DSN)` so datasets can never share a connection.
+- **Dataset routing:** REST and SSE endpoints accept an optional `database` parameter (default `chinook`); unknown identifiers → `400 UnknownDatabase`, unconfigured → `503`. `DatasetScopedRetriever` (`backend/src/rag/scoped_retriever.py`) injects a `metadata.dataset` filter so retrieval corpora stay isolated. `SQLValidator`'s public-schema-only rule is unchanged — each dataset is a separate database, not a schema.
 - **MCP Tool Boundary (`mcp` Python SDK):** Instead of embedding raw database drivers inside LLM prompt handlers, tools are exposed via MCP servers with typed Pydantic v2 input/output schemas:
   - `list_tables` / `get_table_schema`
   - `validate_sql` / `execute_readonly_sql`

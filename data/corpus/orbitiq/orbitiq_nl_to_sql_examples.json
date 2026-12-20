@@ -1,0 +1,141 @@
+{
+  "database": "orbitiq",
+  "examples": [
+    {
+      "example_id": "oi01",
+      "question": "How many missions are recorded in the database?",
+      "sql": "SELECT COUNT(*) AS mission_count FROM missions;",
+      "tables": ["missions"],
+      "columns": ["missions.mission_id"],
+      "notes": "Simplest count; mission_id is the fact-table key."
+    },
+    {
+      "example_id": "oi02",
+      "question": "Which organizations have launched the most missions?",
+      "sql": "SELECT o.name AS organization, COUNT(m.mission_id) AS launches FROM missions m JOIN organizations o ON m.organization_id = o.organization_id GROUP BY o.name ORDER BY launches DESC LIMIT 10;",
+      "tables": ["missions", "organizations"],
+      "columns": ["organizations.name", "missions.mission_id", "missions.organization_id"],
+      "notes": "Join fact to dimension, group and rank."
+    },
+    {
+      "example_id": "oi03",
+      "question": "What is the overall mission success rate?",
+      "sql": "SELECT AVG(is_success) AS success_rate FROM missions;",
+      "tables": ["missions"],
+      "columns": ["missions.is_success"],
+      "notes": "is_success is 1/0 so AVG gives the rate directly."
+    },
+    {
+      "example_id": "oi04",
+      "question": "Which launch sites have been used most often?",
+      "sql": "SELECT s.name AS site, s.country, COUNT(m.mission_id) AS launches FROM missions m JOIN launch_sites s ON m.launch_site_id = s.launch_site_id GROUP BY s.name, s.country ORDER BY launches DESC LIMIT 10;",
+      "tables": ["missions", "launch_sites"],
+      "columns": ["launch_sites.name", "launch_sites.country", "missions.launch_site_id"],
+      "notes": "Launch-site analytics with country."
+    },
+    {
+      "example_id": "oi05",
+      "question": "How many missions were launched per decade?",
+      "sql": "SELECT launch_decade, COUNT(*) AS missions FROM missions GROUP BY launch_decade ORDER BY launch_decade;",
+      "tables": ["missions"],
+      "columns": ["missions.launch_decade"],
+      "notes": "Time-based grouping using the precomputed decade column."
+    },
+    {
+      "example_id": "oi06",
+      "question": "Which country has launched the most missions?",
+      "sql": "SELECT s.country, COUNT(m.mission_id) AS launches FROM missions m JOIN launch_sites s ON m.launch_site_id = s.launch_site_id GROUP BY s.country ORDER BY launches DESC LIMIT 1;",
+      "tables": ["missions", "launch_sites"],
+      "columns": ["launch_sites.country", "missions.launch_site_id"],
+      "notes": "Country-level aggregation via launch site."
+    },
+    {
+      "example_id": "oi07",
+      "question": "What is the success rate of SpaceX missions?",
+      "sql": "SELECT AVG(m.is_success) AS success_rate, COUNT(*) AS missions FROM missions m JOIN organizations o ON m.organization_id = o.organization_id WHERE o.name = 'SpaceX';",
+      "tables": ["missions", "organizations"],
+      "columns": ["organizations.name", "missions.is_success", "missions.organization_id"],
+      "notes": "Filtered aggregation by organization name."
+    },
+    {
+      "example_id": "oi08",
+      "question": "Which rocket model has been used most frequently?",
+      "sql": "SELECT rocket_model, COUNT(*) AS uses FROM missions WHERE rocket_model IS NOT NULL GROUP BY rocket_model ORDER BY uses DESC LIMIT 10;",
+      "tables": ["missions"],
+      "columns": ["missions.rocket_model"],
+      "notes": "rocket_model is nullable — filter NULLs before ranking."
+    },
+    {
+      "example_id": "oi09",
+      "question": "How did launch activity change over time?",
+      "sql": "SELECT launch_year, COUNT(*) AS missions, AVG(is_success) AS success_rate FROM missions GROUP BY launch_year ORDER BY launch_year;",
+      "tables": ["missions"],
+      "columns": ["missions.launch_year", "missions.is_success"],
+      "notes": "Yearly trend with both volume and success rate."
+    },
+    {
+      "example_id": "oi10",
+      "question": "Which organizations have the highest Mission Reliability Index?",
+      "sql": "SELECT organization_name, mri, success_rate, total_launches FROM organization_mri ORDER BY mri DESC LIMIT 10;",
+      "tables": ["organization_mri"],
+      "columns": ["organization_mri.mri", "organization_mri.organization_name", "organization_mri.success_rate", "organization_mri.total_launches"],
+      "notes": "MRI is precomputed per organization — query the derived table directly."
+    },
+    {
+      "example_id": "oi11",
+      "question": "List the most reliable organizations that have launched at least 50 missions.",
+      "sql": "SELECT organization_name, mri, total_launches, success_rate FROM organization_mri WHERE total_launches >= 50 ORDER BY mri DESC LIMIT 10;",
+      "tables": ["organization_mri"],
+      "columns": ["organization_mri.mri", "organization_mri.total_launches", "organization_mri.success_rate"],
+      "notes": "MRI filtered by launch-volume threshold."
+    },
+    {
+      "example_id": "oi12",
+      "question": "What is the average cost of a mission, and how many missions have cost data?",
+      "sql": "SELECT AVG(cost_usd_millions) AS avg_cost_musd, COUNT(cost_usd_millions) AS missions_with_cost FROM missions;",
+      "tables": ["missions"],
+      "columns": ["missions.cost_usd_millions"],
+      "notes": "cost_usd_millions is sparse — COUNT(col) counts non-NULLs only."
+    },
+    {
+      "example_id": "oi13",
+      "question": "Which launch site in the USA has the most missions?",
+      "sql": "SELECT s.name AS site, COUNT(m.mission_id) AS launches FROM missions m JOIN launch_sites s ON m.launch_site_id = s.launch_site_id WHERE s.country = 'USA' GROUP BY s.name ORDER BY launches DESC LIMIT 5;",
+      "tables": ["missions", "launch_sites"],
+      "columns": ["launch_sites.name", "launch_sites.country", "missions.launch_site_id"],
+      "notes": "Country-filtered site ranking."
+    },
+    {
+      "example_id": "oi14",
+      "question": "How many missions failed in each decade?",
+      "sql": "SELECT launch_decade, COUNT(*) AS failures FROM missions WHERE is_success = 0 GROUP BY launch_decade ORDER BY launch_decade;",
+      "tables": ["missions"],
+      "columns": ["missions.launch_decade", "missions.is_success"],
+      "notes": "Failure analysis by decade using the binary flag."
+    },
+    {
+      "example_id": "oi15",
+      "question": "For each organization, show total launches and success rate.",
+      "sql": "SELECT o.name AS organization, COUNT(m.mission_id) AS launches, AVG(m.is_success) AS success_rate FROM missions m JOIN organizations o ON m.organization_id = o.organization_id GROUP BY o.name ORDER BY launches DESC;",
+      "tables": ["missions", "organizations"],
+      "columns": ["organizations.name", "missions.organization_id", "missions.is_success"],
+      "notes": "Per-organization scorecard computed live (equivalent to organization_mri components)."
+    },
+    {
+      "example_id": "oi16",
+      "question": "Which organizations have been launching longest?",
+      "sql": "SELECT organization_name, operational_years, first_launch_year, last_launch_year FROM organization_mri ORDER BY operational_years DESC LIMIT 10;",
+      "tables": ["organization_mri"],
+      "columns": ["organization_mri.operational_years", "organization_mri.first_launch_year", "organization_mri.last_launch_year"],
+      "notes": "Longevity component of MRI."
+    },
+    {
+      "example_id": "oi17",
+      "question": "What payloads were carried on successful SpaceX missions in 2020?",
+      "sql": "SELECT m.payload_name, m.launch_datetime FROM missions m JOIN organizations o ON m.organization_id = o.organization_id WHERE o.name = 'SpaceX' AND m.launch_year = 2020 AND m.is_success = 1 ORDER BY m.launch_datetime;",
+      "tables": ["missions", "organizations"],
+      "columns": ["missions.payload_name", "missions.launch_datetime", "missions.launch_year", "missions.is_success"],
+      "notes": "Multi-condition filter: org + year + success."
+    }
+  ]
+}

@@ -19,7 +19,7 @@ hard maximum of 3 attempts.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
+from typing import Iterable, Optional
 
 from backend.src.agents.llm import LLMProvider, LLMSettings, create_llm_provider
 from backend.src.agents.text_to_sql.question_understanding import (
@@ -64,6 +64,8 @@ async def build_text_to_sql_pipeline(
     llm: Optional[LLMProvider] = None,
     schema: Optional[DatabaseSchema] = None,
     introspector: Optional[SchemaIntrospector] = None,
+    metric_synonyms: Optional[dict] = None,
+    concrete_disambiguators: Optional[Iterable[str]] = None,
 ) -> TextToSQLPipeline:
     """
     Compose the production Text-to-SQL pipeline.
@@ -75,6 +77,9 @@ async def build_text_to_sql_pipeline(
     - `llm` may be injected for tests; otherwise `create_llm_provider` builds
       the configured provider.
     - `schema`/`introspector` may be injected to avoid a live introspection.
+    - `metric_synonyms`/`concrete_disambiguators` scope the analyzer's
+      domain vocabulary to a dataset (Stage 13); defaults preserve the
+      Chinook vocabulary.
     """
     resolved_settings = llm_settings or LLMSettings.from_env()
 
@@ -95,7 +100,11 @@ async def build_text_to_sql_pipeline(
         max_rows=cfg.max_result_rows,
         strict_mode=cfg.strict_mode,
     )
-    analyzer = SchemaAwareQuestionAnalyzer(schema)
+    analyzer = SchemaAwareQuestionAnalyzer(
+        schema,
+        metric_synonyms=metric_synonyms,
+        concrete_disambiguators=concrete_disambiguators,
+    )
     provider = llm if llm is not None else create_llm_provider(resolved_settings)
     generator = SQLGenerator(
         llm=provider,

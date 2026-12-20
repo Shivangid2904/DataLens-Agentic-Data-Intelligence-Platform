@@ -2,11 +2,16 @@
 backend/src/db/engine.py
 DataLens Stage 5 — Async SQLAlchemy engine factory and lifecycle management
 
-Two engines:
+Two engine roles per database:
   admin_engine   — datalens_user, used for schema introspection and health checks
   reader_engine  — datalens_reader, used for user SQL execution (Wave 3)
 
-Both engines are created lazily on first use and disposed during FastAPI shutdown.
+Stage 13: engines are pooled per (role, DSN) so multiple databases (e.g.
+Chinook `datalens` and OrbitIQ `orbitiq`) get fully isolated connection
+pools. Engines are created lazily on first use and all are disposed during
+FastAPI shutdown. Two PostgresConfigs can never silently share an engine —
+the DSN is part of the registry key.
+
 In test environments (TESTING=true) NullPool is used to prevent connection leaks
 across test isolation boundaries.
 """
@@ -30,12 +35,14 @@ from backend.src.db.config import PostgresConfig
 
 logger = logging.getLogger(__name__)
 
-# Module-level singletons — initialised lazily, disposed on shutdown
-_admin_engine: Optional[AsyncEngine] = None
-_reader_engine: Optional[AsyncEngine] = None
+# Engine registry — keyed by (role, dsn) so each database/role pair gets an
+# isolated pool. Lazily populated, fully disposed on shutdown.
+_engines: dict[tuple[str, str], AsyncEngine] = {}
+_session_factories: dict[tuple[str, str], async_sessionmaker[AsyncSession]] = {}
 
-_admin_session_factory: Optional[async_sessionmaker[AsyncSession]] = None
-_reader_session_factory: Optional[async_sessionmaker[AsyncSession]] = None
+
+def _engine_key(role: str, dsn: str) -> tuple[str, str]:
+    return (role, dsn)
 
 
 def _use_null_pool() -> bool:
@@ -57,91 +64,110 @@ def _make_engine(dsn: str, *, pool_size: int, pool_recycle: int, max_overflow: i
     )
 
 
+def _get_engine(
+    role: str,
+    dsn: Optional[str],
+    *,
+    missing_dsn_error: str,
+    pool_size: int,
+    pool_recycle: int,
+    max_overflow: int,
+) -> AsyncEngine:
+    """Return the pooled engine for (role, dsn), creating it on first call."""
+    if not dsn:
+        raise RuntimeError(missing_dsn_error)
+    key = _engine_key(role, dsn)
+    engine = _engines.get(key)
+    if engine is None:
+        logger.info("Creating %s engine: %s", role, _mask_dsn(dsn))
+        engine = _make_engine(
+            dsn,
+            pool_size=pool_size,
+            pool_recycle=pool_recycle,
+            max_overflow=max_overflow,
+        )
+        _engines[key] = engine
+        _session_factories[key] = async_sessionmaker(
+            engine, expire_on_commit=False, autoflush=False
+        )
+    return engine
+
+
+def _mask_dsn(dsn: str) -> str:
+    """Mask the password in a DSN for logging."""
+    try:
+        at = dsn.rindex("@")
+        credentials = dsn[:at]
+        colon = credentials.rindex(":")
+        return credentials[: colon + 1] + "***" + dsn[at:]
+    except (ValueError, IndexError):
+        return "<dsn>"
+
+
 def get_admin_engine(cfg: PostgresConfig) -> AsyncEngine:
     """
-    Return the admin engine singleton, creating it on first call.
+    Return the admin engine for `cfg`'s database, creating it on first call.
 
     Raises RuntimeError when PostgreSQL is not configured.
     """
-    global _admin_engine, _admin_session_factory
-    if _admin_engine is None:
-        if not cfg.admin_dsn:
-            raise RuntimeError(
-                "Admin PostgreSQL DSN is not configured. "
-                "Set DATABASE_URL or POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB."
-            )
-        logger.info("Creating admin engine: %s", cfg.admin_dsn_safe)
-        _admin_engine = _make_engine(
-            cfg.admin_dsn,
-            pool_size=cfg.pool_size,
-            pool_recycle=cfg.pool_recycle,
-            max_overflow=5,  # allow a small burst for health/introspection
-        )
-        _admin_session_factory = async_sessionmaker(
-            _admin_engine, expire_on_commit=False, autoflush=False
-        )
-    return _admin_engine
+    return _get_engine(
+        "admin",
+        cfg.admin_dsn,
+        missing_dsn_error=(
+            "Admin PostgreSQL DSN is not configured. "
+            "Set DATABASE_URL or POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB."
+        ),
+        pool_size=cfg.pool_size,
+        pool_recycle=cfg.pool_recycle,
+        max_overflow=5,  # allow a small burst for health/introspection
+    )
 
 
 def get_reader_engine(cfg: PostgresConfig) -> AsyncEngine:
     """
-    Return the reader engine singleton, creating it on first call.
+    Return the reader engine for `cfg`'s database, creating it on first call.
 
     max_overflow=0 so the reader pool never exceeds pool_size connections —
     excess requests queue rather than opening unbounded connections.
 
     Raises RuntimeError when reader DSN is not configured.
     """
-    global _reader_engine, _reader_session_factory
-    if _reader_engine is None:
-        if not cfg.reader_dsn:
-            raise RuntimeError(
-                "Reader PostgreSQL DSN is not configured. "
-                "Set DATABASE_READER_URL or POSTGRES_READER_PASSWORD."
-            )
-        logger.info("Creating reader engine: %s", cfg.reader_dsn_safe)
-        _reader_engine = _make_engine(
-            cfg.reader_dsn,
-            pool_size=cfg.pool_size,
-            pool_recycle=cfg.pool_recycle,
-            max_overflow=0,
-        )
-        _reader_session_factory = async_sessionmaker(
-            _reader_engine, expire_on_commit=False, autoflush=False
-        )
-    return _reader_engine
+    return _get_engine(
+        "reader",
+        cfg.reader_dsn,
+        missing_dsn_error=(
+            "Reader PostgreSQL DSN is not configured. "
+            "Set DATABASE_READER_URL or POSTGRES_READER_PASSWORD."
+        ),
+        pool_size=cfg.pool_size,
+        pool_recycle=cfg.pool_recycle,
+        max_overflow=0,
+    )
 
 
 async def dispose_engines() -> None:
     """
-    Dispose both engine connection pools.  Called during FastAPI shutdown.
-    Safe to call when engines were never created.
+    Dispose every pooled engine (all databases and roles).
+    Called during FastAPI shutdown. Safe to call when engines were never
+    created.
     """
-    global _admin_engine, _reader_engine
-    global _admin_session_factory, _reader_session_factory
-
-    if _admin_engine is not None:
-        logger.info("Disposing admin engine.")
-        await _admin_engine.dispose()
-        _admin_engine = None
-        _admin_session_factory = None
-
-    if _reader_engine is not None:
-        logger.info("Disposing reader engine.")
-        await _reader_engine.dispose()
-        _reader_engine = None
-        _reader_session_factory = None
+    global _engines, _session_factories
+    for key, engine in list(_engines.items()):
+        logger.info("Disposing %s engine: %s", key[0], _mask_dsn(key[1]))
+        await engine.dispose()
+    _engines = {}
+    _session_factories = {}
 
 
 async def get_admin_session(cfg: PostgresConfig) -> AsyncGenerator[AsyncSession, None]:
     """
-    Async generator dependency that yields an AsyncSession on the admin engine.
-    Closes the session on exit.
+    Async generator dependency that yields an AsyncSession on the admin engine
+    for `cfg`'s database. Closes the session on exit.
     """
-    factory = _admin_session_factory
+    factory = _session_factories.get(_engine_key("admin", cfg.admin_dsn or ""))
     if factory is None:
         get_admin_engine(cfg)          # initialise on demand
-        factory = _admin_session_factory
+        factory = _session_factories.get(_engine_key("admin", cfg.admin_dsn or ""))
     assert factory is not None
     async with factory() as session:
         yield session

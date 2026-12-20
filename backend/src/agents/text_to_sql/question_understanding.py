@@ -45,6 +45,9 @@ _STOPWORDS: frozenset[str] = frozenset(
     }
 )
 
+#: Default metric/domain synonym vocabulary — Chinook-flavoured, applied
+#: when no dataset-specific vocabulary is supplied (Stage 13: per-dataset
+#: vocabularies come from backend/src/datasets.py DatasetProfile).
 _METRIC_SYNONYMS: dict[str, set[str]] = {
     "money": {"total", "unitprice", "price", "amount", "revenue", "spend", "spent", "sales"},
     "spend": {"total", "unitprice", "price", "amount", "invoice", "invoiceline"},
@@ -83,6 +86,8 @@ _AMBIGUOUS_QUALIFIERS: frozenset[str] = frozenset(
     {"best", "worst", "popular", "good", "bad", "valuable", "important", "active", "top"}
 )
 
+#: Concrete metric/disambiguator vocabulary — Chinook default, replaceable
+#: per dataset via the analyzer constructor.
 _CONCRETE_DISAMBIGUATORS: frozenset[str] = frozenset(
     {
         "spent", "spend", "spending", "money", "revenue", "sales", "total",
@@ -181,11 +186,25 @@ class SchemaAwareQuestionAnalyzer:
         glossary_terms: Optional[Sequence[GlossaryTerm]] = None,
         table_docs: Optional[Dict[str, TableSchemaDoc]] = None,
         retriever: Optional[Any] = None,
+        metric_synonyms: Optional[Dict[str, Iterable[str]]] = None,
+        concrete_disambiguators: Optional[Iterable[str]] = None,
     ) -> None:
         self.schema = schema
         self.glossary_terms = list(glossary_terms) if glossary_terms else []
         self.table_docs = {k.lower(): v for k, v in (table_docs or {}).items()}
         self.retriever = retriever
+        # Dataset-scoped vocabularies (Stage 13). Defaults preserve the
+        # original Chinook behaviour; OrbitIQ supplies its own profile.
+        self._metric_synonyms: Dict[str, Set[str]] = (
+            {k: set(v) for k, v in metric_synonyms.items()}
+            if metric_synonyms is not None
+            else {k: set(v) for k, v in _METRIC_SYNONYMS.items()}
+        )
+        self._concrete_disambiguators: frozenset[str] = (
+            frozenset(t.lower() for t in concrete_disambiguators)
+            if concrete_disambiguators is not None
+            else _CONCRETE_DISAMBIGUATORS
+        )
         self._table_map: Dict[str, TableSchema] = {
             t.table_name.lower(): t for t in schema.tables
         }
@@ -241,7 +260,7 @@ class SchemaAwareQuestionAnalyzer:
         # Expand tokens with metric/domain synonyms
         expanded_tokens: set[str] = set(raw_tokens)
         for tok in list(raw_tokens):
-            expanded_tokens.update(_METRIC_SYNONYMS.get(tok, ()))
+            expanded_tokens.update(self._metric_synonyms.get(tok, ()))
         if conversation_context:
             expanded_tokens.update(_tokenize_question(conversation_context))
 
@@ -690,7 +709,7 @@ class SchemaAwareQuestionAnalyzer:
             return False, None, []
 
         # If a concrete metric/disambiguator is present, it is NOT ambiguous
-        if tok_set.intersection(_CONCRETE_DISAMBIGUATORS):
+        if tok_set.intersection(self._concrete_disambiguators):
             return False, None, []
 
         qualifier = sorted(ambiguous_hits)[0]

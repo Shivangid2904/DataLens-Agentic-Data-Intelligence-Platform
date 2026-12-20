@@ -23,7 +23,11 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from backend.src.api.config import APIConfig
 from backend.src.api.db_router import router as db_router
 from backend.src.api.datalens_router import router as datalens_router
-from backend.src.db.config import PostgresConfig
+from backend.src.db.config import (
+    DEFAULT_DATASET,
+    PostgresConfig,
+    load_database_configs,
+)
 from backend.src.db.engine import dispose_engines, probe_admin_connection
 from backend.src.db.introspector import SchemaIntrospector
 from backend.src.api.schemas import (
@@ -385,31 +389,52 @@ def create_app(config: Optional[APIConfig] = None) -> FastAPI:
         # Stage 2A: lightweight startup — no ML models or PDFs loaded
         app.state.config = cfg
 
-        # Stage 5: PostgreSQL connection layer
-        # Only initialise if not already set (allows tests to inject a mock config)
+        # Stage 5/13: PostgreSQL connection layer — one config per dataset.
+        # Only initialise if not already set (allows tests to inject mocks).
         if not getattr(app.state, "pg_config", None):
-            pg_cfg = PostgresConfig.from_env()
-            app.state.pg_config = pg_cfg
-            app.state.introspector = SchemaIntrospector(ttl_seconds=pg_cfg.schema_cache_ttl)
+            pg_configs = load_database_configs()
+            app.state.pg_configs = pg_configs
+            # Backward compatibility: pg_config/introspector refer to the
+            # default (Chinook) dataset.
+            app.state.pg_config = pg_configs[DEFAULT_DATASET]
+            app.state.introspector = SchemaIntrospector(
+                ttl_seconds=pg_configs[DEFAULT_DATASET].schema_cache_ttl
+            )
+            app.state.db_introspectors = {
+                name: SchemaIntrospector(ttl_seconds=ds_cfg.schema_cache_ttl)
+                for name, ds_cfg in pg_configs.items()
+                if ds_cfg.enabled
+            }
+            # Per-dataset service contexts, built lazily on first use.
+            # Only enabled when at least one dataset is configured — with no
+            # database at all the router falls back to the legacy single
+            # datalens_context path (preserves test/embedding-only setups).
+            if any(c.enabled for c in pg_configs.values()):
+                app.state.datalens_contexts = {}
         else:
             pg_cfg = app.state.pg_config
 
-        if pg_cfg.enabled:
-            probe = await probe_admin_connection(pg_cfg)
-            if probe["connected"]:
-                import logging as _log
-                _log.getLogger(__name__).info(
-                    "PostgreSQL connected: %s", probe["version"]
-                )
-            else:
-                import logging as _log
-                _log.getLogger(__name__).warning(
-                    "PostgreSQL not reachable at startup: %s", probe["error"]
-                )
+        pg_configs = getattr(app.state, "pg_configs", None) or {
+            DEFAULT_DATASET: app.state.pg_config
+        }
+        for name, ds_cfg in pg_configs.items():
+            if ds_cfg.enabled:
+                probe = await probe_admin_connection(ds_cfg)
+                if probe["connected"]:
+                    import logging as _log
+                    _log.getLogger(__name__).info(
+                        "PostgreSQL connected (%s): %s", name, probe["version"]
+                    )
+                else:
+                    import logging as _log
+                    _log.getLogger(__name__).warning(
+                        "PostgreSQL (%s) not reachable at startup: %s",
+                        name,
+                        probe["error"],
+                    )
         yield
-        # Shutdown: dispose PostgreSQL connection pools cleanly
-        if pg_cfg.enabled:
-            await dispose_engines()
+        # Shutdown: dispose all PostgreSQL connection pools (every dataset)
+        await dispose_engines()
 
     app = FastAPI(
         title=cfg.api_title,
