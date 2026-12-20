@@ -329,8 +329,11 @@ export default function WorkspacePage() {
             </div>
           )}
 
-          {/* Chart */}
-          {result?.chart_spec && result.chart_spec.chart_type !== 'table' && (
+          {/* Chart — KPI specs have no axes; the KPI card in AnalyticsPanel
+              is their visualization, so an empty chart frame is suppressed. */}
+          {result?.chart_spec &&
+            result.chart_spec.chart_type !== 'table' &&
+            result.chart_spec.chart_type !== 'kpi' && (
             <div className="dl-card p-4">
               <div className="flex items-center justify-between mb-3">
                 <div className="dl-label">Visualization</div>

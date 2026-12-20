@@ -359,12 +359,15 @@ class TestGraphStage10:
     @pytest.mark.asyncio
     async def test_verification_warnings_in_response(self, exec_mock):
         pipeline, _ = await _pipeline(
-            lambda s, u: _json_sql("SELECT name FROM artist")
+            # ORDER BY keeps the query semantically valid (Stage 14
+            # missing_order_by gate); the absent LIMIT still triggers the
+            # top_n_mismatch result-verification warning under test.
+            lambda s, u: _json_sql("SELECT name FROM artist ORDER BY name")
         )
         graph = build_datalens_graph(pipeline)
         response = await run_question(graph, "5 highest revenue artists")
 
-        # executed SQL lacks ORDER BY/LIMIT → top_n warning expected
+        # executed SQL lacks LIMIT → top_n warning expected
         codes = {
             d["code"]
             for d in response["result_verification"]["diagnostics"]

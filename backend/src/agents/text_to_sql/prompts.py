@@ -20,7 +20,8 @@ Rules:
 - Use aggregations and GROUP BY when the question asks for totals, counts, or averages.
 - Select only the columns the question asks for. Do not add unrequested columns.
 - Join only the tables required to answer the question. Do not join extra tables "for context"; unnecessary joins can multiply aggregate results.
-- When the question asks for the top, highest, lowest, first, or most recent N items, include ORDER BY on the ranking column and an integer LIMIT.
+- When the question asks for the top, highest, lowest, first, most recent, longest, shortest, largest, or smallest N items, include ORDER BY on the ranking column and an integer LIMIT. Do not use WHERE column = (SELECT MAX/MIN ...) subqueries for these; they return only the single extreme value.
+- For questions about change over time ("by decade", "per year", "over time"), GROUP BY the time bucket and ORDER BY it ascending.
 - Every non-aggregated column in SELECT must appear in GROUP BY.
 - Add a reasonable integer LIMIT when the question asks for a ranking or a sample, and whenever the schema context includes a limit.
 - Return exactly one SQL statement. Do not add a second statement.
@@ -78,7 +79,8 @@ Rules:
 - Use aggregations and GROUP BY when the question asks for totals, counts, or averages.
 - Select only the columns the question asks for. Do not add unrequested columns.
 - Join only the tables required to answer the question. Do not join extra tables "for context"; unnecessary joins can multiply aggregate results.
-- When the question asks for the top, highest, lowest, first, or most recent N items, include ORDER BY on the ranking column and an integer LIMIT.
+- When the question asks for the top, highest, lowest, first, most recent, longest, shortest, largest, or smallest N items, include ORDER BY on the ranking column and an integer LIMIT. Do not use WHERE column = (SELECT MAX/MIN ...) subqueries for these; they return only the single extreme value.
+- For questions about change over time ("by decade", "per year", "over time"), GROUP BY the time bucket and ORDER BY it ascending.
 - Every non-aggregated column in SELECT must appear in GROUP BY.
 - Preserve the original analytical intent of the question.
 - Address the validation error exactly. Do not change parts of the query that were not flagged.

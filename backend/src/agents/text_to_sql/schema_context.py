@@ -26,11 +26,34 @@ def build_schema_context(
     omitted.
     """
     lines: list[str] = ["Relevant tables:"]
-    columns_by_table = _columns_for_context(understanding, schema)
+    # Stage 14: the analyzer may scope the prompt to a high-confidence
+    # subset (context_tables). Tables outside that subset stay in
+    # relevant_tables for validation/join purposes but their column lists
+    # are withheld from the prompt so the model cannot hallucinate
+    # unrelated metrics from them.
+    context_names = (
+        {t.lower() for t in understanding.context_tables}
+        if understanding.context_tables
+        else None
+    )
+    prompt_understanding = (
+        understanding
+        if context_names is None
+        else understanding.model_copy(
+            update={
+                "relevant_tables": [
+                    rt
+                    for rt in understanding.relevant_tables
+                    if rt.table_name.lower() in context_names
+                ]
+            }
+        )
+    )
+    columns_by_table = _columns_for_context(prompt_understanding, schema)
 
-    if not understanding.relevant_tables:
+    if not prompt_understanding.relevant_tables:
         lines.append("- (none)")
-    for table in understanding.relevant_tables:
+    for table in prompt_understanding.relevant_tables:
         role = "bridge" if table.is_bridge_table else "matched"
         lines.append(f"- {table.table_name} [{role}]")
         for column_line in columns_by_table.get(table.table_name.lower(), []):

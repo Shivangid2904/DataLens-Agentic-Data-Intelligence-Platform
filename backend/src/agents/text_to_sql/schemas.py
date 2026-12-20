@@ -89,6 +89,11 @@ class QuestionUnderstandingResult(BaseModel):
     support_status: SchemaSupportStatus
     reasoning_summary: str
     retrieved_doc_ids: List[str] = Field(default_factory=list)
+    # Tables whose columns may appear in the generation prompt. Defaults to
+    # empty = all relevant_tables (pre-Stage-14 behaviour); the analyzer
+    # fills it with the high-confidence subset so marginal tables cannot
+    # leak unrelated column names into the prompt.
+    context_tables: List[str] = Field(default_factory=list)
 
 
 class SQLGenerationStatus(str, Enum):

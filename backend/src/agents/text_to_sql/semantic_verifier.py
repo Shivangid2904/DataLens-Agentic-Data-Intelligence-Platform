@@ -14,10 +14,25 @@ problems the structural validator cannot see:
       bridge can silently multiply COUNT/SUM aggregates.
 
   WARNING (advisory only, never blocks success):
-    - non_contributing_join: a joined table contributes no columns outside
-      its join condition.
+    - non_contributing_join: a JOINed table contributes no columns outside
+      its join condition. Only tables that appear as genuine JOIN targets
+      are considered — a lone FROM table (e.g. `SELECT COUNT(*) FROM t`)
+      can never trigger this warning.
     - aggregate_table_outside_analysis: an aggregate reads a column from a
       table absent from the analyzer's relevant set.
+
+  ERROR (definite, correctable) — additional:
+    - ungrouped_column: a SELECT with GROUP BY projects a bare column that
+      is neither grouped, aggregated, nor functionally dependent on a
+      grouped primary key (PostgreSQL rejects such queries at execution).
+    - extreme_value_subquery: a ranked "list the longest/shortest/top N"
+      question is answered with WHERE col = (SELECT MAX/MIN ...), which
+      returns only rows tied at the single extreme value instead of a
+      ranked list.
+    - nested_aggregate: an aggregate function contains another aggregate
+      (e.g. AVG(COUNT(*))), which PostgreSQL rejects at execution.
+    - missing_order_by: the analyzer inferred ordering intent (ranking or
+      chronological series) but the SQL has no ORDER BY clause.
 
 The verifier never executes SQL, never replaces SQLValidator, and only
 reports diagnostics — the caller decides whether to feed them back into the
@@ -26,11 +41,13 @@ existing bounded correction loop.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Set, Tuple
 
 import sqlglot
 from sqlglot import exp
+from sqlglot.optimizer.scope import build_scope
 
 from backend.src.agents.text_to_sql.question_understanding import (
     _STOPWORDS,
@@ -91,6 +108,39 @@ def _alias_map(ast: exp.Expression) -> Dict[str, str]:
         if alias:
             mapping[alias] = real
     return mapping
+
+
+def _cte_names(ast: exp.Expression) -> Set[str]:
+    """Names of CTEs defined in the query — they are not physical tables."""
+    names: Set[str] = set()
+    for cte in ast.find_all(exp.CTE):
+        alias = cte.args.get("alias")
+        name = getattr(alias, "name", None) or getattr(cte, "alias", None)
+        if name:
+            names.add(str(name).lower())
+    return names
+
+
+def _joined_table_names(
+    ast: exp.Expression, alias_map: Dict[str, str], cte_names: Set[str]
+) -> Set[str]:
+    """
+    Real table names that appear as direct JOIN targets.
+
+    Only `exp.Table` join sources are resolved — subquery/derived-table
+    joins and CTE references are excluded so the unused-join warning can
+    never fire on a FROM clause or a non-physical source.
+    """
+    joined: Set[str] = set()
+    for join in ast.find_all(exp.Join):
+        source = join.this
+        if not isinstance(source, exp.Table):
+            continue
+        name = (source.name or "").lower()
+        if not name or name in cte_names:
+            continue
+        joined.add(alias_map.get(name, name))
+    return joined
 
 
 def _contributing_tables(ast: exp.Expression, alias_map: Dict[str, str]) -> Set[str]:
@@ -206,6 +256,246 @@ def _distinct_protected(
     return False
 
 
+def _singular(token: str) -> str:
+    if len(token) > 4 and token.endswith("ies"):
+        return token[:-3] + "y"
+    if len(token) > 3 and token.endswith("s") and not token.endswith("ss"):
+        return token[:-1]
+    return token
+
+
+def _table_mentioned(
+    table_name: str,
+    query_tables: Set[str],
+    content_tokens: Set[str],
+    compound_tokens: Set[str],
+) -> bool:
+    """
+    True when the question plausibly refers to `table_name`.
+
+    Two signals, both singularization-aware so 'organization' matches
+    'organizations':
+      - the full table name appears as a concatenated question form
+        ("invoice line" -> invoiceline);
+      - a *distinctive* identifier token appears in the question. A token
+        shared with another query table (e.g. 'organization' shared by
+        `organizations` and `organization_mri`) does not count — only tokens
+        unique to this table (e.g. 'mri') establish an intentional mention.
+    """
+    if table_name in compound_tokens:
+        return True
+    # _identifier_tokens already contains the raw identifier plus its parts;
+    # singularize everything so 'organizations' matches 'organization'.
+    id_tokens = {_singular(t) for t in _identifier_tokens(table_name)}
+    id_tokens.add(_singular(table_name))
+
+    others: Set[str] = set()
+    for other in query_tables:
+        if other == table_name:
+            continue
+        for t in _identifier_tokens(other):
+            others.add(_singular(t))
+        others.add(_singular(other))
+
+    distinctive = {t for t in id_tokens if t not in others} or id_tokens
+    norm_content = {_singular(t) for t in content_tokens}
+    norm_compound = {_singular(t) for t in compound_tokens}
+    return bool(distinctive & norm_content) or bool(id_tokens & norm_compound)
+
+
+# Aggregate/window expressions whose arguments are exempt from GROUP BY rules.
+_AGG_FUNC_TYPES = tuple(
+    t
+    for t in (
+        exp.Count,
+        exp.Sum,
+        exp.Avg,
+        exp.Min,
+        exp.Max,
+        exp.Window,
+        getattr(exp, "StringAgg", None),
+        getattr(exp, "ArrayAgg", None),
+    )
+    if t is not None
+)
+
+
+def _inside_aggregate_or_window(column: exp.Column, select: exp.Select) -> bool:
+    """True when the column sits inside an aggregate/window function."""
+    current = column.parent
+    while current is not None and current is not select:
+        if isinstance(current, _AGG_FUNC_TYPES):
+            return True
+        current = current.parent
+    return False
+
+
+def _ungrouped_column_diagnostics(
+    ast: exp.Expression,
+    schema: Optional[DatabaseSchema],
+    alias_map: Dict[str, str],
+) -> List[SemanticDiagnostic]:
+    """
+    Detect SELECT projections that PostgreSQL would reject at execution:
+    with GROUP BY present, every projected bare column must be grouped,
+    aggregated, or functionally dependent on a grouped primary key.
+
+    Conservative by design: columns that cannot be resolved to a physical
+    table (derived tables, CTEs, ambiguous unqualified references) are never
+    flagged. Requires the introspected schema for primary-key awareness.
+    """
+    diagnostics: List[SemanticDiagnostic] = []
+    if schema is None:
+        return diagnostics
+
+    pk_by_table: Dict[str, Set[str]] = {
+        t.table_name.lower(): {pk.lower() for pk in t.primary_keys}
+        for t in schema.tables
+    }
+    cols_by_table: Dict[str, Set[str]] = {
+        t.table_name.lower(): {c.name.lower() for c in t.columns}
+        for t in schema.tables
+    }
+
+    try:
+        root_scope = build_scope(ast)
+    except Exception:
+        return diagnostics
+    if root_scope is None:
+        return diagnostics
+    scope_by_expr = {id(s.expression): s for s in root_scope.traverse()}
+
+    for select in ast.find_all(exp.Select):
+        group = select.args.get("group")
+        if group is None or not group.expressions:
+            continue
+        scope = scope_by_expr.get(id(select))
+        if scope is None:
+            continue
+
+        # alias -> physical table name for Table sources in this select
+        src_table: Dict[str, str] = {}
+        for alias, source in scope.sources.items():
+            if isinstance(source, exp.Table):
+                real = (source.name or "").lower()
+                if real:
+                    src_table[alias.lower()] = real
+
+        def resolve(col: exp.Column) -> Optional[Tuple[str, str]]:
+            name = (col.name or "").strip().lower()
+            if not name:
+                return None
+            qualifier = (col.table or "").strip().lower()
+            if qualifier:
+                real = src_table.get(qualifier) or alias_map.get(qualifier)
+                if real and name in cols_by_table.get(real, set()):
+                    return real, name
+                return None
+            matches = {
+                real
+                for real, cols in cols_by_table.items()
+                if name in cols and real in set(src_table.values())
+            }
+            if len(matches) == 1:
+                return next(iter(matches)), name
+            return None
+
+        # Coverage sets from GROUP BY expressions.
+        grouped_pairs: Set[Tuple[str, str]] = set()
+        grouped_names: Set[str] = set()          # every column name in GROUP BY
+        grouped_unqualified: Set[str] = set()    # names from unqualified refs
+        covered_positions: Set[int] = set()      # ordinal / alias GROUP BY
+
+        projections = list(select.expressions)
+        alias_positions = {
+            (p.alias_or_name or "").lower(): i
+            for i, p in enumerate(projections, start=1)
+            if isinstance(p, exp.Alias) and p.alias
+        }
+
+        for gexpr in group.expressions:
+            if isinstance(gexpr, exp.Literal) and gexpr.is_int:
+                try:
+                    covered_positions.add(int(gexpr.this))
+                except (TypeError, ValueError):
+                    pass
+                continue
+            for col in gexpr.find_all(exp.Column):
+                name = (col.name or "").strip().lower()
+                if not name:
+                    continue
+                grouped_names.add(name)
+                resolved = resolve(col)
+                if resolved is not None:
+                    grouped_pairs.add(resolved)
+                elif not (col.table or "").strip():
+                    grouped_unqualified.add(name)
+                    pos = alias_positions.get(name)
+                    if pos is not None:
+                        covered_positions.add(pos)
+
+        flagged: List[str] = []
+        for idx, proj in enumerate(projections, start=1):
+            if idx in covered_positions:
+                continue
+            target = proj.this if isinstance(proj, exp.Alias) else proj
+            # Whole-expression match (e.g. GROUP BY date_trunc(...) and the
+            # same expression projected): covered without per-column checks.
+            if target.sql(dialect="postgres").lower() in {
+                g.sql(dialect="postgres").lower() for g in group.expressions
+            }:
+                continue
+            for column in target.find_all(exp.Column):
+                if isinstance(column.this, exp.Star) or (column.name or "") == "*":
+                    continue
+                nearest = column.find_ancestor(exp.Select)
+                if nearest is not None and nearest is not select:
+                    continue  # belongs to a nested subquery — checked there
+                if _inside_aggregate_or_window(column, select):
+                    continue
+                name = (column.name or "").strip().lower()
+                resolved = resolve(column)
+                covered = False
+                if resolved is not None:
+                    table, col_name = resolved
+                    covered = (table, col_name) in grouped_pairs or (
+                        col_name in grouped_unqualified
+                    )
+                    if not covered:
+                        pks = pk_by_table.get(table, set())
+                        covered = bool(pks) and pks <= {
+                            c for t, c in grouped_pairs if t == table
+                        }
+                else:
+                    # Unresolvable/derived source — stay silent unless the
+                    # name itself is grouped (covers unqualified GROUP BY).
+                    covered = name in grouped_names
+                if not covered:
+                    label = (
+                        f"{(column.table or '').strip()}." if column.table else ""
+                    ) + name
+                    if label not in flagged:
+                        flagged.append(label)
+
+        if flagged:
+            diagnostics.append(
+                SemanticDiagnostic(
+                    severity="error",
+                    code="ungrouped_column",
+                    message=(
+                        "SELECT projects column(s) "
+                        + ", ".join(f"'{c}'" for c in flagged[:4])
+                        + " that are not in GROUP BY, not aggregated, and not "
+                        "functionally dependent on a grouped key; PostgreSQL "
+                        "will reject this query. Group them, aggregate them, "
+                        "or remove them."
+                    ),
+                    tables=[],
+                )
+            )
+    return diagnostics
+
+
 def _fk_edge_label(
     table_name: str,
     query_tables: Set[str],
@@ -246,6 +536,76 @@ def _has_child_fk_into(
     )
 
 
+# Ranked-list phrasing: superlative + list intent ("list the longest",
+# "show the shortest", "top 10 most expensive"). Deliberately excludes bare
+# "maximum/minimum" wording, where an equality subquery can be legitimate.
+_RANKING_SUPERLATIVE_RE = re.compile(
+    r"\b(?:longest|shortest|largest|smallest|highest|lowest|best|worst|"
+    r"newest|oldest|cheapest|top|most|least)\b",
+    re.IGNORECASE,
+)
+_RANKING_LIST_VERB_RE = re.compile(
+    r"\b(?:list|show|give|find|display|get|top|rank)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_ranking_list_question(question: str) -> bool:
+    q = question or ""
+    return bool(
+        _RANKING_SUPERLATIVE_RE.search(q) and _RANKING_LIST_VERB_RE.search(q)
+    )
+
+
+def _has_extreme_value_subquery(ast: exp.Expression) -> bool:
+    """True when a WHERE clause equates a column to a MAX/MIN scalar
+    subquery — the 'single extreme value' pattern that cannot return a
+    ranked list."""
+    for eq in ast.find_all(exp.EQ):
+        sides = (eq.this, eq.expression)
+        col_side = next((s for s in sides if isinstance(s, exp.Column)), None)
+        sub_side = next(
+            (
+                s
+                for s in sides
+                if isinstance(s, (exp.Subquery, exp.Select))
+            ),
+            None,
+        )
+        if col_side is None or sub_side is None:
+            continue
+        if any(isinstance(f, (exp.Max, exp.Min)) for f in sub_side.find_all(exp.Func)):
+            return True
+    return False
+
+
+# Aggregate node types checked for illegal same-scope nesting.
+_NESTED_AGG_TYPES = (exp.Count, exp.Sum, exp.Avg, exp.Min, exp.Max)
+
+
+def _same_scope_nested_aggregates(func: exp.Expression) -> List[exp.Expression]:
+    """
+    Aggregate nodes nested inside `func` within the SAME query block.
+
+    PostgreSQL only rejects aggregates composed inside another aggregate at
+    the same query level (AVG(COUNT(*))). Aggregates inside a subquery,
+    derived table, or CTE argument are evaluated in an independent query
+    scope and are perfectly legal — e.g. SUM((SELECT COUNT(*) FROM t)).
+    The walk therefore never descends into exp.Subquery / exp.Select /
+    exp.CTE boundaries.
+    """
+    nested: List[exp.Expression] = []
+    stack = list(func.iter_expressions())
+    while stack:
+        node = stack.pop()
+        if isinstance(node, (exp.Subquery, exp.Select, exp.CTE)):
+            continue
+        if isinstance(node, _NESTED_AGG_TYPES):
+            nested.append(node)
+        stack.extend(node.iter_expressions())
+    return nested
+
+
 def verify_semantic_sql(
     sql: str,
     *,
@@ -272,6 +632,8 @@ def verify_semantic_sql(
         return diagnostics
     query_set = set(query_tables)
     alias_map = _alias_map(ast)
+    cte_names = _cte_names(ast)
+    joined_tables = _joined_table_names(ast, alias_map, cte_names) - cte_names
     adj = _fk_edges_among(schema, query_set)
 
     # E1 — disconnected join graph (definite structural flaw).
@@ -308,24 +670,26 @@ def verify_semantic_sql(
     }
 
     for table_name in non_contributing:
-        # W1 — non-contributing join (advisory).
-        diagnostics.append(
-            SemanticDiagnostic(
-                severity="warning",
-                code="non_contributing_join",
-                message=(
-                    f"Table '{table_name}' is joined but none of its columns "
-                    "are used outside the join condition; verify the join is "
-                    "intentional."
-                ),
-                tables=[table_name],
+        # W1 — non-contributing join (advisory). Only genuine JOIN targets
+        # qualify: a table that merely sits in FROM (e.g. `SELECT COUNT(*)
+        # FROM missions`) is the query subject, not an unused join.
+        if table_name in joined_tables:
+            diagnostics.append(
+                SemanticDiagnostic(
+                    severity="warning",
+                    code="non_contributing_join",
+                    message=(
+                        f"Table '{table_name}' is joined but none of its columns "
+                        "are used outside the join condition; verify the join is "
+                        "intentional."
+                    ),
+                    tables=[table_name],
+                )
             )
-        )
 
         # E2 — grain-multiplying non-contributing child join.
-        id_tokens = _identifier_tokens(table_name)
-        mentioned = bool(id_tokens & content_tokens) or bool(
-            id_tokens & compound_tokens
+        mentioned = _table_mentioned(
+            table_name, query_set, content_tokens, compound_tokens
         )
         child_side = _has_child_fk_into(table_name, query_set, schema)
         inner_join = any(
@@ -358,6 +722,76 @@ def verify_semantic_sql(
                     tables=[table_name],
                 )
             )
+
+    # E3 — ungrouped projected columns (execution-time SQL error).
+    diagnostics.extend(_ungrouped_column_diagnostics(ast, schema, alias_map))
+
+    # E4 — ranked-list question answered with a single-extreme-value filter.
+    if _is_ranking_list_question(question or understanding.question) and (
+        _has_extreme_value_subquery(ast)
+    ):
+        diagnostics.append(
+            SemanticDiagnostic(
+                severity="error",
+                code="extreme_value_subquery",
+                message=(
+                    "The question asks for a ranked list, but the query "
+                    "filters rows equal to a single MAX/MIN subquery result, "
+                    "returning only ties at the extreme value. Use ORDER BY "
+                    "on the ranking column with LIMIT instead."
+                ),
+                tables=[],
+            )
+        )
+
+    # E6 — aggregate nested inside another aggregate at the SAME query
+    # level (PostgreSQL rejects e.g. AVG(COUNT(*)) at execution time).
+    # Aggregates inside subqueries/CTEs within the argument are separate
+    # query scopes and are legal, so the scan stops at those boundaries.
+    for func in ast.find_all(*_NESTED_AGG_TYPES):
+        if _same_scope_nested_aggregates(func):
+            diagnostics.append(
+                SemanticDiagnostic(
+                    severity="error",
+                    code="nested_aggregate",
+                    message=(
+                        "Aggregate function "
+                        f"'{func.sql_name()}' contains another aggregate "
+                        "expression; PostgreSQL does not allow nested "
+                        "aggregates. Compute the inner value in a subquery "
+                        "or CTE first."
+                    ),
+                    tables=[],
+                )
+            )
+            break
+
+    # E5 — analyzer detected ordering intent but SQL has no ORDER BY.
+    # Temporal series ("by decade"), rankings ("most", "top") and explicit
+    # sort requests all set required_operations.order_by; dropping the
+    # clause silently returns rows in arbitrary order.
+    ops = getattr(understanding, "required_operations", None)
+    if (
+        ops is not None
+        and getattr(ops, "order_by", False)
+        and ast.find(exp.Order) is None
+        # An equality-to-extreme subquery ("most recent" answered via
+        # WHERE d = (SELECT MAX(d) ...)) legitimately needs no ORDER BY.
+        and not _has_extreme_value_subquery(ast)
+    ):
+        diagnostics.append(
+            SemanticDiagnostic(
+                severity="error",
+                code="missing_order_by",
+                message=(
+                    "The question implies an ordered result (ranking or "
+                    "chronological series) but the query has no ORDER BY "
+                    "clause; row order is undefined. Add ORDER BY on the "
+                    "appropriate column."
+                ),
+                tables=[],
+            )
+        )
 
     # W2 — aggregate reads a column from a table outside the analysis scope.
     for func in ast.find_all(exp.Func):

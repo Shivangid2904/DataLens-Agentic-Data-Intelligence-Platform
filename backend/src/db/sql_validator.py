@@ -442,11 +442,23 @@ class SQLValidator:
         # argument, not a function name, and is intentionally not allowlisted.
         for func in ast.find_all(exp.Func):
             # exp.And / exp.Or are boolean connectors, not function calls.
-            # sqlglot models them as exp.Func subclasses, so they must be
-            # skipped before the allowlist check or every AND/OR predicate
-            # would be misclassified as a dangerous function.
-            if isinstance(func, (exp.And, exp.Or)):
+            # exp.Case is the CASE WHEN ... END control-flow expression and
+            # exp.If is its internal WHEN-branch representation — both are
+            # read-only syntax, not callable functions. sqlglot models them
+            # as exp.Func subclasses, so they must be skipped before the
+            # allowlist check or valid queries would be misclassified as
+            # dangerous functions. A standalone IF() call keeps its parent
+            # outside exp.Case and is still checked against the allowlist.
+            if isinstance(func, (exp.And, exp.Or, exp.Case)):
                 continue
+            if isinstance(func, exp.If):
+                ancestor = func.parent
+                while ancestor is not None:
+                    if isinstance(ancestor, exp.Case):
+                        break
+                    ancestor = ancestor.parent
+                if ancestor is not None:
+                    continue
             # Reject schema-qualified functions (e.g., pg_catalog.pg_sleep(1) or public.fn())
             func_db = getattr(func, "db", None)
             if func_db or isinstance(func.parent, exp.Dot):

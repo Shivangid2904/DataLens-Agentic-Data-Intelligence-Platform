@@ -94,6 +94,11 @@ export default function DLHeader({ onMobileMenuOpen }: DLHeaderProps) {
 
   useEffect(() => {
     let cancelled = false
+    // Hysteresis: a single failed poll (dev-server restart, proxy hiccup,
+    // timeout under load) must not flip the indicator to "offline" for a
+    // full poll interval. Require two consecutive network failures; any
+    // successful response — even a degraded one — resets the counter.
+    let consecutiveFailures = 0
 
     const check = async () => {
       try {
@@ -103,6 +108,7 @@ export default function DLHeader({ onMobileMenuOpen }: DLHeaderProps) {
         if (cancelled) return
         const data: ReadinessResponse | null = await res.json().catch(() => null)
         if (cancelled) return
+        consecutiveFailures = 0
         if (!res.ok) {
           // API responded but reported a non-2xx (e.g. 503 unready) — the
           // service is reachable, so this is degraded rather than offline.
@@ -119,7 +125,16 @@ export default function DLHeader({ onMobileMenuOpen }: DLHeaderProps) {
           setHealth({ status: 'degraded', tooltip: 'Unreadable readiness response' })
         }
       } catch {
-        if (!cancelled) setHealth({ status: 'offline', tooltip: 'Cannot reach backend' })
+        if (cancelled) return
+        consecutiveFailures += 1
+        if (consecutiveFailures >= 2) {
+          setHealth({ status: 'offline', tooltip: 'Cannot reach backend' })
+        } else {
+          setHealth({
+            status: 'degraded',
+            tooltip: 'Backend unreachable — retrying…',
+          })
+        }
       }
     }
 

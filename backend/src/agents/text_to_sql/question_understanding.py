@@ -62,6 +62,8 @@ _METRIC_SYNONYMS: dict[str, set[str]] = {
     "duration": {"milliseconds", "seconds", "length"},
     "length": {"milliseconds", "bytes"},
     "long": {"milliseconds"},
+    "longest": {"milliseconds"},
+    "shortest": {"milliseconds"},
     "size": {"bytes"},
     "song": {"track"},
     "songs": {"track"},
@@ -104,6 +106,20 @@ _NUMERIC_TYPE_TOKENS: frozenset[str] = frozenset(
 )
 
 _TEMPORAL_TYPE_TOKENS: frozenset[str] = frozenset({"date", "timestamp", "timestamptz", "time"})
+
+#: Temporal-series phrasing: "by decade", "per year", "each month",
+#: "over the years", "trend over time", "change by quarter". These imply a
+#: COUNT (or other measure) grouped by the time bucket and ordered
+#: chronologically, even when no aggregate keyword is present.
+_TEMPORAL_SERIES_RE = re.compile(
+    r"\b(?:by|per|each|every|over|across|during)\s+(?:the\s+)?"
+    r"(?:decade|decades|year|years|month|months|week|weeks|quarter|quarters)\b"
+    r"|\b(?:decade|decades|year|years|month|months|week|weeks|quarter|quarters)"
+    r"\s+(?:over\s+time|trend|trends|change|changes|activity|pattern|growth)\b"
+    r"|\bover\s+time\b|\btrend(?:s|ing)?\b"
+    r"|\bchange\s+over\b|\bchanges\s+over\b",
+    re.IGNORECASE,
+)
 
 
 def _split_identifier(name: str) -> list[str]:
@@ -312,6 +328,19 @@ class SchemaAwareQuestionAnalyzer:
         selected_table_names = [t for t, _ in ranked_tables[:5]]
         detected_entities = [t for t, _ in ranked_tables[:5]]
 
+        # Prompt-context scoping: tables scoring below ~30% of the leader
+        # are usually weak evidence (e.g. organization_mri surfacing for
+        # "launch activity by decade" via shared "launch" terms) and their
+        # column lists invite the generator to hallucinate unrelated
+        # metrics. They REMAIN in relevant_tables — the focused validator
+        # and join discovery still see them — but build_schema_context
+        # omits their columns from the prompt. The leader always survives.
+        top_score = ranked_tables[0][1]
+        relevance_cutoff = max(1.0, 0.30 * top_score)
+        context_table_names = [
+            t for t, sc in ranked_tables if sc >= relevance_cutoff
+        ][:5]
+
         # Discover foreign-key relationships & shortest join paths (including bridge tables)
         relationships, join_paths, bridge_tables = self._discover_join_paths(
             selected_table_names
@@ -384,6 +413,16 @@ class SchemaAwareQuestionAnalyzer:
                 f"with {len(relevant_columns)} relevant column(s)."
             )
 
+        # Bridge tables stay in the prompt context: their join keys are
+        # needed to write multi-hop joins even though they scored 0.5.
+        context_table_set = set(context_table_names) | set(bridge_tables)
+        context_table_names = [
+            t for t in dict.fromkeys(
+                [rt.table_name for rt in relevant_tables]
+            )
+            if t in context_table_set
+        ]
+
         return QuestionUnderstandingResult(
             question=q_clean,
             relevant_tables=relevant_tables,
@@ -399,6 +438,7 @@ class SchemaAwareQuestionAnalyzer:
             support_status=status,
             reasoning_summary=summary,
             retrieved_doc_ids=retrieved_doc_ids,
+            context_tables=context_table_names,
         )
 
     # ── Scoring & Matching ─────────────────────────────────────────────────────
@@ -643,10 +683,13 @@ class SchemaAwareQuestionAnalyzer:
         if tok_set.intersection({"average", "avg", "mean"}):
             agg_funcs.append("AVG")
             metrics.append("average")
-        if tok_set.intersection({"highest", "max", "maximum", "largest", "longest", "most"}):
+        # Explicit aggregate wording only — ranking superlatives ("longest",
+        # "highest", "most") describe ORDER BY ... LIMIT, not GROUP BY
+        # aggregates, so they intentionally do not add MAX/MIN here.
+        if tok_set.intersection({"max", "maximum"}):
             agg_funcs.append("MAX")
             metrics.append("maximum")
-        if tok_set.intersection({"lowest", "min", "minimum", "smallest", "shortest", "least"}):
+        if tok_set.intersection({"min", "minimum"}):
             agg_funcs.append("MIN")
             metrics.append("minimum")
 
@@ -664,8 +707,19 @@ class SchemaAwareQuestionAnalyzer:
                 }
             )
         )
+        # Temporal-series questions ("change by decade", "missions per year",
+        # "trend over time") imply COUNT + GROUP BY on the time bucket +
+        # chronological ORDER BY even without explicit aggregate wording.
+        temporal_series = bool(_TEMPORAL_SERIES_RE.search(q_lower))
+        if temporal_series:
+            if "COUNT" not in agg_funcs and "SUM" not in agg_funcs:
+                agg_funcs.append("COUNT")
+                metrics.append("count")
+            aggregation = True
+            order_by = True
         group_by = aggregation and (
-            bool(tok_set.intersection({"per", "each", "by", "which"})) or order_by
+            bool(tok_set.intersection({"per", "each", "by", "which"}))
+            or order_by and temporal_series
         )
 
         # WHERE detection

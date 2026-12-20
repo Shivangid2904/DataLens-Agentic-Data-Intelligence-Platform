@@ -8,6 +8,7 @@ Phase 2B adds POST /api/query with explicit engine dependency injection.
 
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+import asyncio
 import json
 from pathlib import Path
 import sqlite3
@@ -106,11 +107,15 @@ def os_access_writable(path: Path) -> bool:
 
 async def _check_ollama(ollama_url: str, target_model: str) -> ComponentStatus:
     """
-    Probe Ollama server availability with a strict 1-second timeout.
+    Probe Ollama server availability with a bounded timeout.
+
+    1s was too tight: Ollama on a remote/loaded host (e.g. a busy local GPU
+    serving an in-flight generation) can exceed it, producing transient
+    'unavailable' readings that flap the UI between degraded and online.
     """
     endpoint = f"{ollama_url.rstrip('/')}/api/tags"
     try:
-        async with httpx.AsyncClient(timeout=1.0) as client:
+        async with httpx.AsyncClient(timeout=3.0) as client:
             resp = await client.get(endpoint)
             if resp.status_code == 200:
                 data = resp.json()
@@ -147,6 +152,75 @@ def _check_embedding_model() -> ComponentStatus:
         status="lazy",
         message="Embedding model configured for on-demand lazy initialization (not loaded during startup)",
         details={"model_name": "all-MiniLM-L6-v2", "loaded": False},
+    )
+
+
+#: Per-dataset probe budget for readiness. Probes run concurrently, so the
+#: worst-case added latency is this timeout, not N×timeout.
+_PG_PROBE_TIMEOUT_SECONDS = 4.0
+
+
+async def _check_postgres_datasets(request: Request) -> Optional[ComponentStatus]:
+    """
+    Probe every enabled PostgreSQL dataset configured on app.state.
+
+    Returns None when no dataset is configured (legacy/test deployments),
+    in which case the caller falls back to the SQLite `database` component.
+    Never raises: each probe is individually time-boxed.
+    """
+    configs = getattr(request.app.state, "pg_configs", None)
+    if not configs:
+        single = getattr(request.app.state, "pg_config", None)
+        configs = {DEFAULT_DATASET: single} if single is not None else {}
+    enabled = {
+        name: cfg for name, cfg in configs.items() if getattr(cfg, "enabled", False)
+    }
+    if not enabled:
+        return None
+
+    async def _probe(name: str, cfg: Any) -> tuple[str, dict]:
+        try:
+            result = await asyncio.wait_for(
+                probe_admin_connection(cfg), timeout=_PG_PROBE_TIMEOUT_SECONDS
+            )
+        except Exception:
+            result = {
+                "connected": False,
+                "version": None,
+                "in_recovery": None,
+                "error": "probe timed out",
+            }
+        return name, result
+
+    results = await asyncio.gather(
+        *(_probe(name, cfg) for name, cfg in enabled.items())
+    )
+    datasets = {
+        name: {
+            "connected": bool(res.get("connected")),
+            "version": res.get("version"),
+            "error": res.get("error"),
+        }
+        for name, res in results
+    }
+    down = sorted(name for name, res in results if not res.get("connected"))
+    if not down:
+        return ComponentStatus(
+            status="connected",
+            message=(
+                "PostgreSQL reachable for all configured datasets "
+                f"({', '.join(sorted(enabled))})"
+            ),
+            details={"datasets": datasets},
+        )
+    return ComponentStatus(
+        status="unavailable",
+        message=(
+            "PostgreSQL unreachable for dataset(s): "
+            + ", ".join(down)
+            + ("; other datasets healthy" if len(down) < len(enabled) else "")
+        ),
+        details={"datasets": datasets},
     )
 
 
@@ -528,8 +602,15 @@ def create_app(config: Optional[APIConfig] = None) -> FastAPI:
         summary="Readiness Probe",
         description="Subsystem readiness check distinguishing API availability from optional Ollama and DB services.",
     )
-    async def readiness(response: Response) -> ReadinessResponse:
-        db_status = _check_database(cfg.db_path)
+    async def readiness(request: Request, response: Response) -> ReadinessResponse:
+        # DataLens deployments probe the real PostgreSQL datasets; legacy
+        # deployments without Postgres config keep the SQLite check.
+        pg_status = await _check_postgres_datasets(request)
+        db_status = (
+            pg_status
+            if pg_status is not None
+            else _check_database(cfg.db_path)
+        )
         ollama_status = await _check_ollama(cfg.ollama_url, cfg.ollama_model)
         embed_status = _check_embedding_model()
 
@@ -543,6 +624,10 @@ def create_app(config: Optional[APIConfig] = None) -> FastAPI:
             "ollama": ollama_status,
             "embedding_model": embed_status,
         }
+        if pg_status is not None:
+            # The legacy research-corpus SQLite file is informational only —
+            # it must not drive overall readiness for DataLens deployments.
+            components["papers_db"] = _check_database(cfg.db_path)
 
         # Determine overall readiness
         if db_status.status == "unavailable":
