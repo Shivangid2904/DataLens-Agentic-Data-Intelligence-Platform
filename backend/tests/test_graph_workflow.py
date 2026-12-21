@@ -135,7 +135,8 @@ class TestSuccessfulExecution:
         assert retriever.calls == ["artist names"]
         assert response["status"] == "completed"
         assert response["retrieved_evidence"][0]["doc_id"] == "d1"
-        # Evidence content is truncated, never executed or prompted.
+        # Evidence content is truncated; Stage 16 injects it into prompts
+        # only as labelled untrusted data (see test_evidence_context.py).
         assert len(response["retrieved_evidence"][0]["content"]) <= 500
 
     @pytest.mark.asyncio

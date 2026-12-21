@@ -2,7 +2,7 @@
 
 **Ask natural-language questions over relational databases and get verified SQL, results, charts, and evidence — safely.**
 
-DataLens is a full-stack agentic analytics platform: a React workspace talks to a FastAPI backend that orchestrates a LangGraph workflow — question analysis → hybrid retrieval → SQL generation → AST validation → semantic verification → bounded self-correction → read-only execution → analytics & visualization. It runs against **two independent PostgreSQL databases** (a Chinook music store and an OrbitIQ space-mission dataset) with per-dataset isolation, an MCP tool server, and a reproducible evaluation harness.
+DataLens is a full-stack agentic analytics platform: a React workspace talks to a FastAPI backend that orchestrates a LangGraph workflow — question analysis → hybrid retrieval → evidence-grounded SQL generation → AST validation → semantic verification → bounded self-correction → read-only execution → analytics & visualization → **claim-level answer verification**. It runs against **two independent PostgreSQL databases** (a Chinook music store and an OrbitIQ space-mission dataset) with per-dataset isolation, an MCP tool server, and a reproducible evaluation harness.
 
 > **Demo:** *(recording in progress — see `docs/DEMO.md` for the script and checklist)*
 
@@ -18,6 +18,7 @@ DataLens is a full-stack agentic analytics platform: a React workspace talks to 
 - **Real-time UX** — SSE streaming of workflow stages, Recharts visualizations driven by a typed `ChartSpec`, KPI cards, verification warnings, query history.
 - **MCP server** — 8 typed tools (schema inspection, validated SQL execution, Text-to-SQL, knowledge search) over the official MCP Python SDK.
 - **Measurable quality** — 50-case Text-to-SQL benchmark suite (30 Chinook + 20 OrbitIQ) with materialized ground truth and published failure analysis.
+- **Evidence-grounded answers (Stage 16)** — retrieved corpus chunks are injected into generation/correction prompts as labelled untrusted data; a composer then decomposes the answer into atomic claims that are deterministically verified — numerical claims against SQL results, document claims against cited evidence. Unsupported claims are omitted; insufficient evidence yields an explicit uncertainty response.
 
 ## Architecture
 
@@ -25,7 +26,7 @@ DataLens is a full-stack agentic analytics platform: a React workspace talks to 
 flowchart LR
     User(["User"]) --> FE["React + TypeScript<br/>Vite · Tailwind · Recharts"]
     FE -->|"REST + SSE"| API["FastAPI"]
-    API --> LG["LangGraph Workflow<br/>analyze → retrieve → generate →<br/>validate → semantic_verify →<br/>correct ⇄ → execute → verify → chart"]
+    API --> LG["LangGraph Workflow<br/>analyze → retrieve → generate →<br/>validate → semantic_verify →<br/>correct ⇄ → execute → verify → chart →<br/>compose → verify-answer"]
     LG --> MCP["MCP Server (stdio)<br/>8 typed tools"]
     LG --> LLM["Ollama<br/>llama3.2 / qwen2.5"]
     LG --> PG[("PostgreSQL 16 + pgvector<br/>datalens · orbitiq")]
@@ -37,13 +38,14 @@ Component details: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 ## How DataLens Works
 
 1. **Analyze** — a deterministic, LLM-free analyzer scores tables/columns against the question, detects operations (aggregation, grouping, ordering, temporal series), and decides whether the question is supported. Ambiguous questions abstain before any LLM call.
-2. **Retrieve** — the dataset-scoped retriever runs dense (pgvector + BGE embeddings) and lexical (BM25) searches, fuses them with RRF, and returns evidence chunks tagged to the dataset.
-3. **Generate** — the LLM produces a single PostgreSQL `SELECT` from the schema context (high-confidence tables only).
+2. **Retrieve** — the dataset-scoped retriever runs dense (pgvector + BGE embeddings) and lexical (BM25) searches, fuses them with RRF, and returns evidence chunks tagged to the dataset. A budgeted selector picks the top evidence (rank-ordered, per-document diversity cap, character budget) and renders it as a labelled *untrusted data* block.
+3. **Generate** — the LLM produces a single PostgreSQL `SELECT` from the schema context (high-confidence tables only) plus the evidence block — schema examples and glossary definitions that ground table/column choices. Empty evidence produces the byte-identical Stage 15 prompt.
 4. **Validate** — SQLGlot AST validation rejects non-SELECT statements, dangerous functions, unknown tables/columns, and unsafe patterns — never keyword matching.
 5. **Semantic verify** — question-scoped checks catch invalid GROUP BY usage, unnecessary grain-multiplying joins, missing ORDER BY, nested aggregates, and extreme-value subqueries that can't return ranked lists.
 6. **Correct (bounded)** — sanitized diagnostics feed back to the LLM, max 3 attempts; every retry re-validates.
 7. **Execute** — only through the safe executor: `READ ONLY` transaction, `datalens_reader` role, row cap, statement timeout.
 8. **Verify & visualize** — result diagnostics (warnings only), deterministic analytics, rule-based `ChartSpec` → Recharts/KPI cards, and a grounded answer summary.
+9. **Compose & verify the answer (Stage 16)** — the composer emits atomic claims (numerical / documental with evidence citations); the verifier checks every figure against execution results and every document claim against the cited chunk's content. Only supported claims reach the user; the rest are reported as unverified or trigger an explicit uncertainty response. Disable with `DATALENS_ANSWER_COMPOSITION=0`; disable evidence injection with `DATALENS_EVIDENCE_INJECTION=0`.
 
 ## Multi-Database Support
 
@@ -128,7 +130,7 @@ The compose stack auto-loads Chinook (`datalens` DB) and OrbitIQ (`orbitiq` DB) 
 ## Testing
 
 ```bash
-# Backend (1,146 tests; test_app_hybrid_gate.py excluded — pre-existing
+# Backend (1,201 tests; test_app_hybrid_gate.py excluded — pre-existing
 # collection error documented in docs/EVALUATION.md §6)
 TESTING=true pytest backend/tests --ignore backend/tests/test_app_hybrid_gate.py
 
@@ -155,14 +157,14 @@ python evaluation/run_text_to_sql_benchmark.py --dataset evaluation/datasets/orb
 
 - **Model-bounded accuracy** — local 3B-class models achieve 15–53% end-to-end on the benchmarks; pipeline safety/validation rates are much higher. A stronger model is the single biggest lever.
 - **MCP transport is stdio only** — no HTTP transport; MCP tools serve the default (Chinook) dataset context.
-- **Retrieval is evidence-only** — chunks are displayed as provenance, not fed into SQL generation.
+- **Retrieval grounding is lexical, not entailment** — document claims are verified by citation resolution + vocabulary overlap with the cited chunk, not full semantic entailment; numerical claims verify exact/near figures only.
 - **No pinned LLM seed** — benchmark runs exhibit a few cases of run-to-run churn.
 - **Single-node deployment** — Docker Compose dev topology; no horizontal scaling, auth, or multi-tenancy.
 
 ## Future Improvements
 
-- Stronger/pluggable LLM provider (the `agents/llm` interface already abstracts Ollama).
-- Retrieval-grounded SQL generation (inject top-k schema/example chunks into the prompt).
+- Stronger/pluggable LLM provider (the `agents/llm` interface already abstracts Ollama) — e.g. a 7B-class local model for the CPU-only target.
+- Propositional entailment for document claims (current check is lexical grounding).
 - MCP streamable-HTTP transport + per-dataset MCP contexts.
 - Query-result caching and async benchmark scheduling.
 - Expanded benchmark: more datasets, SQL-equivalence metrics beyond strict comparison.

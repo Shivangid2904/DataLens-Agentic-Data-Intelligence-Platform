@@ -1,0 +1,145 @@
+{
+  "version": "1.0",
+  "corpus_version": "stage16-orbitiq",
+  "description": "Retrieval benchmark for DataLens Stage 16 — OrbitIQ corpus. All chunk IDs are grounded in the actual corpus produced by backend/src/rag/corpus.py Corpus.load_dataset('orbitiq') (29 chunks: 4 schema tables, 8 glossary terms, 17 NL-to-SQL examples).",
+  "dataset": "orbitiq",
+  "relevance_grades": {
+    "3": "Highly relevant — directly answers the query",
+    "2": "Relevant — substantially useful",
+    "1": "Partially relevant — tangentially related",
+    "0": "Irrelevant"
+  },
+  "queries": [
+    {
+      "query_id": "oq01",
+      "query": "What does mission success rate mean and how is it computed?",
+      "category": "glossary_definition",
+      "relevant_chunks": [
+        {"chunk_id": "business_glossary_18ae22a97e30d70b", "grade": 3},
+        {"chunk_id": "business_glossary_90d30e42c1f57309", "grade": 2},
+        {"chunk_id": "sql_example_3002962706eb4adb", "grade": 1}
+      ]
+    },
+    {
+      "query_id": "oq02",
+      "query": "Which table stores individual launch missions and how many records does it hold?",
+      "category": "schema_discovery",
+      "relevant_chunks": [
+        {"chunk_id": "schema_table_c265282eb88974b9", "grade": 3}
+      ]
+    },
+    {
+      "query_id": "oq03",
+      "query": "What is the Mission Reliability Index and which table contains it?",
+      "category": "glossary_definition",
+      "relevant_chunks": [
+        {"chunk_id": "business_glossary_6879f30687e867a9", "grade": 3},
+        {"chunk_id": "schema_table_4ff15fcd1fdd6c7d", "grade": 2},
+        {"chunk_id": "business_glossary_9fdbe9b13f0ebc35", "grade": 1}
+      ]
+    },
+    {
+      "query_id": "oq04",
+      "query": "How can launch activity be analysed over time?",
+      "category": "glossary_definition",
+      "relevant_chunks": [
+        {"chunk_id": "business_glossary_248519313a0aa9ad", "grade": 3},
+        {"chunk_id": "sql_example_32eaaedb484e76de", "grade": 2},
+        {"chunk_id": "sql_example_cd2453c99244d391", "grade": 1}
+      ]
+    },
+    {
+      "query_id": "oq05",
+      "query": "Which organizations have launched the most missions?",
+      "category": "sql_example",
+      "relevant_chunks": [
+        {"chunk_id": "sql_example_5284fe3df226274f", "grade": 3},
+        {"chunk_id": "sql_example_35055ecc15a08bef", "grade": 1}
+      ]
+    },
+    {
+      "query_id": "oq06",
+      "query": "What is the overall mission success rate across all launches?",
+      "category": "sql_example",
+      "relevant_chunks": [
+        {"chunk_id": "sql_example_3002962706eb4adb", "grade": 3},
+        {"chunk_id": "business_glossary_18ae22a97e30d70b", "grade": 2}
+      ]
+    },
+    {
+      "query_id": "oq07",
+      "query": "Which launch sites have been used most often?",
+      "category": "sql_example",
+      "relevant_chunks": [
+        {"chunk_id": "sql_example_6eee8c5c9900991b", "grade": 3},
+        {"chunk_id": "schema_table_be00e069972d7852", "grade": 2},
+        {"chunk_id": "business_glossary_09e3683fa9e5a730", "grade": 1}
+      ]
+    },
+    {
+      "query_id": "oq08",
+      "query": "How many missions failed in each decade?",
+      "category": "sql_example",
+      "relevant_chunks": [
+        {"chunk_id": "sql_example_766011acbf30cdb3", "grade": 3},
+        {"chunk_id": "business_glossary_248519313a0aa9ad", "grade": 1}
+      ]
+    },
+    {
+      "query_id": "oq09",
+      "query": "Which country has launched the most missions?",
+      "category": "sql_example",
+      "relevant_chunks": [
+        {"chunk_id": "sql_example_b90ef23f1e46fbdb", "grade": 3},
+        {"chunk_id": "sql_example_c0f361356b9dd239", "grade": 1}
+      ]
+    },
+    {
+      "query_id": "oq10",
+      "query": "What rocket model has been used most frequently?",
+      "category": "sql_example",
+      "relevant_chunks": [
+        {"chunk_id": "sql_example_04bacc0e2aa4248a", "grade": 3},
+        {"chunk_id": "schema_table_c265282eb88974b9", "grade": 1}
+      ]
+    },
+    {
+      "query_id": "oq11",
+      "query": "What payloads were carried on successful SpaceX missions in 2020?",
+      "category": "sql_example",
+      "relevant_chunks": [
+        {"chunk_id": "sql_example_a731c1a66e75f49e", "grade": 3},
+        {"chunk_id": "sql_example_75d4433e49466505", "grade": 1}
+      ]
+    },
+    {
+      "query_id": "oq12",
+      "query": "How many years has an organization been launching and how is longevity scored?",
+      "category": "glossary_definition",
+      "relevant_chunks": [
+        {"chunk_id": "business_glossary_9fdbe9b13f0ebc35", "grade": 3},
+        {"chunk_id": "sql_example_06fbfbf0a24b8bbb", "grade": 2},
+        {"chunk_id": "business_glossary_6879f30687e867a9", "grade": 1}
+      ]
+    },
+    {
+      "query_id": "oq13",
+      "query": "What counts as a mission failure versus success?",
+      "category": "glossary_definition",
+      "relevant_chunks": [
+        {"chunk_id": "business_glossary_90d30e42c1f57309", "grade": 3},
+        {"chunk_id": "business_glossary_18ae22a97e30d70b", "grade": 2}
+      ]
+    },
+    {
+      "query_id": "oq14",
+      "query": "Which organizations are most reliable based on launch history?",
+      "category": "sql_example",
+      "relevant_chunks": [
+        {"chunk_id": "sql_example_1a3a126fc755602a", "grade": 3},
+        {"chunk_id": "sql_example_4c9ba986be4bfe6e", "grade": 2},
+        {"chunk_id": "business_glossary_6879f30687e867a9", "grade": 1}
+      ]
+    }
+  ]
+}

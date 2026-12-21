@@ -375,3 +375,134 @@ the Stage 14 query/verifier/UI fixes (`787ee7f`).
   **90.0%**, with 10 cases exhausting 3 attempts (`missing_column`: 6,
   `result_mismatch`: 6, `semantic_verification_failure`: 2, `incorrect_join`:
   2, `execution_failure`: 1).
+
+---
+
+## 11. Stage 16 evaluation harness (retrieval grounding & answer verification)
+
+Stage 16 adds `evaluation/run_stage16_eval.py` plus a new OrbitIQ retrieval
+benchmark (`evaluation/datasets/orbitiq_retrieval_benchmark.json`, 14 queries
+with graded qrels grounded in the 29-chunk OrbitIQ corpus). The original 50
+Text-to-SQL cases and their `expected_result` payloads are unchanged.
+
+Modes (all preserve Stage 15 artifacts; output → `evaluation/results/stage16_*`):
+
+| Mode | Measures | LLM needed? |
+|---|---|---|
+| `--retrieval` | Recall@K, Precision@K, HitRate@K, nDCG@K, MRR, latency, and **dataset isolation rate** (fraction of returned chunk_ids belonging to the dataset corpus) via the live `DatasetScopedRetriever` + `hybrid_pgvector_bge` | Embeddings only |
+| `--routing` | Analyzer relevant-table/column accuracy per dataset (same metric definition as Stage 7) + supported-question rate | No |
+| `--answer FILE.jsonl` | Claim grounding rate, document-claim support rate, citation resolution rate, uncertainty rate over recorded `verified_answer` payloads | No (scores recorded output) |
+| `--graph-bench` | The 50 benchmark cases through the compiled LangGraph workflow under three ablations: `baseline` (Stage 15 prompts, no composer), `retrieval` (evidence injected, no composer), `verified` (evidence + composer/verifier) | Yes — slow |
+
+### 11.1 Measured retrieval & routing results (Stage 16 final verification)
+
+Run inside the backend container (live Postgres + pgvector + local BGE
+embeddings), output in `evaluation/results/stage16_retrieval_routing/`
+(`stage16_eval.json`, `stage16_eval_report.md`, `retrieval_per_query.csv`).
+
+**Retrieval** (`DatasetScopedRetriever`, `hybrid_pgvector_bge`, K=10):
+
+| Metric | Chinook (n=40) | OrbitIQ (n=14) |
+|---|---|---|
+| Recall@1 / @3 / @5 / @10 | 0.222 / 0.558 / 0.652 / 0.854 | 0.440 / 0.738 / 0.833 / 0.881 |
+| Precision@1 / @3 / @5 / @10 | 0.575 / 0.492 / 0.365 / 0.245 | 0.929 / 0.548 / 0.386 / 0.207 |
+| HitRate@1 / @3 / @5 / @10 | 0.575 / 0.875 / 0.900 / 0.975 | 0.929 / 1.000 / 1.000 / 1.000 |
+| MRR | 0.728 | 0.964 |
+| nDCG@1 / @3 / @5 / @10 | 0.511 / 0.593 / 0.630 / 0.694 | 0.929 / 0.875 / 0.907 / 0.923 |
+| Latency median / p95 | 33.8 ms / 77.6 ms | 31.3 ms / 2186.9 ms* |
+| **Dataset isolation** | **100% (400/400 chunks)** | **100% (140/140 chunks)** |
+
+\* OrbitIQ p95 is inflated by a single 2.2 s outlier (embedding-model warm-up
+on first query); median is representative. Chinook max 9.7 ms→9.7 s is the
+same warm-up effect on the first query of the run.
+
+Chinook retrieval queries are the 40 `chinook_retrieval_benchmark.json`
+queries graded against the 43-chunk Chinook corpus; OrbitIQ uses the 14-query
+benchmark graded against the 29-chunk OrbitIQ corpus. qrels were derived from
+actual chunk contents — no labels were altered to improve scores.
+
+**Routing** (analyzer table/column accuracy, Stage 7 definitions):
+
+| Metric | Chinook (n=30) | OrbitIQ (n=20) |
+|---|---|---|
+| Analyzer reached | 30/30 | 20/20 |
+| Supported-question rate | 1.000 | 1.000 |
+| Relevant-table accuracy | **1.000** | **1.000** |
+| Relevant-column accuracy | 0.667 | 0.500 |
+
+Column accuracy matches the Stage 15 benchmark analyzer numbers exactly
+(20/30 and 10/20), confirming the routing harness reproduces the production
+analyzer behaviour rather than a separate implementation.
+
+### 11.2 Graph ablation benchmark (Stage 16 final evaluation)
+
+Run inside the backend container through the **compiled LangGraph workflow**
+(`graph.ainvoke`), 50 cases × 3 ablations = 150 runs + 1 untimed warm-up per
+dataset. Per-case A/B/C order rotated (A-B-C / B-C-A / C-A-B); every case row
+records `seq`, `started_at`, `finished_at`. Model `llama3.2:latest` (Ollama),
+`max_attempts=3`, `comparison_policy=strict` — identical across ablations.
+Artifacts: `evaluation/results/stage16_final/` (`stage16_eval.json`,
+`graph_ablation_cases.csv`, `verified_answers.jsonl`, partial checkpoint).
+
+**Important:** this harness differs from the Stage 15 direct-pipeline
+benchmark (§7–§10) — the graph adds retrieve/verify_result/analyze_results/
+specify_chart nodes (deterministic except retrieval) and the composer. A/B/C
+comparisons below are internally controlled; Stage 15 numbers are reference
+only, not same-denominator comparisons.
+
+| Metric (denominator noted) | Chinook A→B→C | OrbitIQ A→B→C |
+|---|---|---|
+| Cases | 30 → 30 → 30 | 20 → 20 → 20 |
+| Completed / cases | 25 (83.3%) → 27 (90.0%) → 26 (86.7%) | 8 (40.0%) → 17 (85.0%) → 18 (90.0%) |
+| Executed / cases | 27 → 27 → 27 | 9 → 17 → 18 |
+| Execution errors | 2 → 0 → 1 | 1 → 0 → 0 |
+| Result match / completed (ordered, strict) | 11/25 → 14/27 → 14/26 | 2/8 → 6/17 → 6/18 |
+| Semantic match / completed (unordered) | 11 → 14 → 14 | 2 → 6 → 6 |
+| Table accuracy / reached-gen | 1.000 → 1.000 → 1.000 | 1.000 → 1.000 → 1.000 |
+| Column accuracy / reached-gen | 0.667 → 0.667 → 0.667 | 0.500 → 0.500 → 0.500 |
+| Mean attempts | 1.233 → 1.267 → 1.267 | 2.250 → 1.300 → 1.200 |
+| Correction cases (attempts>1) | 5 → 5 → 5 | 14 → 3 → 2 |
+| Latency median ms | 16 484 → 31 538 → 73 977 | 45 919 → 27 152 → 107 753 |
+| Latency p95 ms | 93 546 → 104 757 → 209 896 | 85 252 → 96 762 → 197 752 |
+
+Analyzer accuracy is identical across ablations by construction (analyze runs
+before retrieve/generate and sees no Stage 16 inputs).
+
+**Verified-answer scoring** (`--answer` on the 36 config-C payloads;
+artifacts `evaluation/results/stage16_final_answer/`):
+
+- 36 of 44 completed config-C cases produced a `verified_answer` payload
+  (8 composer fallbacks → Stage 15 `answer_summary`); the exported JSONL
+  contains those 36 payloads (`verified_answer_rate` = 1.0 is measured
+  over the exported file only).
+- Status: verified 24, partial 10, uncertain 2.
+- Claim grounding rate: **0.824** (168/204 claims supported).
+- Document-claim support rate: **0.829** (58/70 documental claims).
+- Citation resolution rate: **1.000** (all supported doc claims carry
+  resolved citations — presence ≠ semantic correctness).
+- Uncertainty rate: **0.056** (2/36).
+
+**Interpretation (honest):**
+
+- **OrbitIQ: large measured improvement.** Evidence injection raised
+  end-to-end completion 40%→85% and result matches 2→6; verified config
+  reached 90%/6. Retries dropped (mean attempts 2.25→1.2). Consistent with
+  the Stage 15 finding that OrbitIQ's unfamiliar schema caused most
+  validation failures — retrieved evidence supplies schema/business context
+  the prompt previously lacked.
+- **Chinook: modest improvement.** Completion 83%→90%, matches 11→14 under
+  retrieval; verified 86.7%/14. Three cases regressed under evidence
+  (tf-simple-04, tf-multi-05, tf-sort-01) — prompt noise can hurt an
+  already-familiar schema.
+- **Verified answers are additive, not corrective:** config C produces the
+  same SQL path as B; claim-level verification filters unsupported text
+  (82% grounding) but does not change result_match vs B (differences are
+  run-to-run LLM variance).
+- **Latency cost is real:** median e2e roughly doubles under C
+  (composer = +1 LLM call); B is cheaper on OrbitIQ (fewer retries) but
+  ~2× baseline median on Chinook (longer prompts → slower CPU generation).
+- Single run per configuration; llama3.2 is nondeterministic — per-question
+  flips (e.g. tf-join-01) reflect variance as much as treatment effects.
+
+**Not run:** Qwen 2.5 7B comparison (download not approved), repeated-run
+variance estimation, semantic-entailment evaluation of document claims.

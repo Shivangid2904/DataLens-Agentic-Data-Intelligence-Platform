@@ -22,6 +22,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import time
 import uuid
 from typing import Any, Optional
@@ -56,6 +57,20 @@ SSE_QUERY_TIMEOUT_SECONDS = 300.0
 _init_lock = asyncio.Lock()
 
 
+def _answer_composition_enabled() -> bool:
+    """Stage 16 flag: DATALENS_ANSWER_COMPOSITION=0 disables the composer."""
+    return os.getenv("DATALENS_ANSWER_COMPOSITION", "1").strip().lower() not in {
+        "0", "false", "no", "off",
+    }
+
+
+def _evidence_injection_enabled() -> bool:
+    """Stage 16 flag: DATALENS_EVIDENCE_INJECTION=0 restores Stage 15 prompts."""
+    return os.getenv("DATALENS_EVIDENCE_INJECTION", "1").strip().lower() not in {
+        "0", "false", "no", "off",
+    }
+
+
 class DataLensQueryRequest(BaseModel):
     """Validated request payload for POST /api/datalens/query."""
 
@@ -78,6 +93,13 @@ class DataLensQueryResponse(BaseModel):
     semantic_warnings: list[str] = Field(default_factory=list)
     relevant_tables: list[str] = Field(default_factory=list)
     retrieved_evidence: list[dict[str, Any]] = Field(default_factory=list)
+    #: Stage 16 — evidence items selected for prompt injection and the
+    #: rendered (labelled, untrusted) block actually sent to the LLM.
+    selected_evidence: list[dict[str, Any]] = Field(default_factory=list)
+    evidence_block: Optional[str] = None
+    #: Stage 16 — verified, evidence-grounded answer (absent when the
+    #: composer is disabled or fails; answer_summary remains the fallback).
+    verified_answer: Optional[dict[str, Any]] = None
     columns: list[str] = Field(default_factory=list)
     rows: list[list[Any]] = Field(default_factory=list)
     row_count: int = 0
@@ -184,17 +206,30 @@ async def _get_graph(
 
     graph = graphs.get(database)
     ctx_key = id(ctx.text_to_sql)
-    if graph is None or graph_keys.get(database) != ctx_key:
+    composer_key = _answer_composition_enabled()
+    inject_key = _evidence_injection_enabled()
+    cache_key = (ctx_key, composer_key, inject_key)
+    if graph is None or graph_keys.get(database) != cache_key:
         if ctx.text_to_sql is None:
             return None
         async with _init_lock:
             graph = graphs.get(database)
-            if graph is None or graph_keys.get(database) != ctx_key:
+            if graph is None or graph_keys.get(database) != cache_key:
+                composer = None
+                if composer_key:
+                    from backend.src.agents.answer import AnswerComposer
+
+                    composer = AnswerComposer(
+                        llm=ctx.text_to_sql.generator.llm
+                    )
                 graph = build_datalens_graph(
-                    ctx.text_to_sql, retriever=ctx.retriever
+                    ctx.text_to_sql,
+                    retriever=ctx.retriever,
+                    answer_composer=composer,
+                    inject_evidence=inject_key,
                 )
                 graphs[database] = graph
-                graph_keys[database] = ctx_key
+                graph_keys[database] = cache_key
     return graph
 
 

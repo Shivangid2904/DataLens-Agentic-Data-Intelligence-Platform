@@ -36,7 +36,13 @@ from typing import Any, Optional, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
+from backend.src.agents.answer import AnswerComposer, verify_answer
 from backend.src.agents.llm.errors import LLMError
+from backend.src.agents.text_to_sql.evidence_context import (
+    DEFAULT_EVIDENCE_CONFIG,
+    EvidencePromptConfig,
+    build_evidence_context,
+)
 from backend.src.agents.text_to_sql.prompts import (
     SQL_CORRECTION_SYSTEM_PROMPT,
     SQL_SYSTEM_PROMPT,
@@ -86,6 +92,8 @@ class GraphState(TypedDict, total=False):
     relevant_tables: list[str]
     schema_context: str
     retrieved_evidence: list[dict]
+    evidence_block: Optional[str]
+    selected_evidence: list[dict]
     attempt: int
     max_attempts: int
     sql: Optional[str]
@@ -105,6 +113,7 @@ class GraphState(TypedDict, total=False):
     result_verification: Optional[dict]
     analytics: Optional[dict]
     chart_spec: Optional[dict]
+    verified_answer: Optional[dict]
     status: str  # pending|abstained|generation_failed|validation_failed|
     #          semantic_failed|execution_failed|completed
     error_message: Optional[str]
@@ -120,11 +129,14 @@ def _initial_state(
         "conversation_context": conversation_context,
         "relevant_tables": [],
         "retrieved_evidence": [],
+        "evidence_block": None,
+        "selected_evidence": [],
         "attempt": 0,
         "max_attempts": 3,
         "semantic_errors": [],
         "semantic_warnings": [],
         "attempts_log": [],
+        "verified_answer": None,
         "status": "pending",
     }
 
@@ -133,6 +145,9 @@ def build_datalens_graph(
     pipeline: TextToSQLPipeline,
     *,
     retriever=None,
+    evidence_config: Optional[EvidencePromptConfig] = None,
+    answer_composer: Optional[AnswerComposer] = None,
+    inject_evidence: bool = True,
 ):
     """
     Compile the DataLens question workflow.
@@ -140,9 +155,17 @@ def build_datalens_graph(
     `pipeline` supplies the Stage 7 analyzer/generator/validator/schema and
     the Stage 5 executor config. `retriever` is an optional Stage 6
     RetrieverService; when absent the retrieve node records empty evidence.
+    `evidence_config` tunes Stage 16 evidence selection/rendering; the
+    default keeps prompts small for local CPU inference.
+    `answer_composer` is optional: when provided, a compose_answer node runs
+    after chart specification and attaches a verified_answer payload. When
+    absent the workflow is byte-identical to Stage 15 behavior.
+    `inject_evidence=False` disables Stage 16 prompt injection while still
+    recording retrieved evidence — the Stage 15 ablation baseline.
     """
     llm = pipeline.generator.llm
     max_attempts = pipeline.llm_settings.max_attempts
+    evidence_cfg = evidence_config or DEFAULT_EVIDENCE_CONFIG
 
     async def analyze(state: GraphState) -> GraphState:
         question = state["question"]
@@ -213,16 +236,36 @@ def build_datalens_graph(
                 logger.warning(
                     "graph retrieval failed: %s", type(exc).__name__
                 )
-        return {**state, "retrieved_evidence": evidence}
+        # Stage 16: select + render the prompt-ready evidence block once.
+        # Empty evidence yields block="" → the Stage 15 prompt is preserved
+        # byte-for-byte (see evidence_context.build_evidence_context).
+        # inject_evidence=False keeps retrieval for the response but never
+        # injects evidence into prompts (Stage 15 ablation baseline).
+        ev_ctx = (
+            build_evidence_context(evidence, config=evidence_cfg)
+            if inject_evidence
+            else None
+        )
+        return {
+            **state,
+            "retrieved_evidence": evidence,
+            "evidence_block": (ev_ctx.block or None) if ev_ctx else None,
+            "selected_evidence": (
+                [dict(i) for i in ev_ctx.items] if ev_ctx else []
+            ),
+        }
 
     async def generate(state: GraphState) -> GraphState:
         attempt = state.get("attempt", 0) + 1
         question = state["question"]
         ctx = state.get("conversation_context")
         schema_context = state.get("schema_context", "")
+        evidence_block = state.get("evidence_block") or None
         if attempt == 1:
             system_prompt = SQL_SYSTEM_PROMPT
-            user_prompt = build_user_prompt(question, schema_context, ctx)
+            user_prompt = build_user_prompt(
+                question, schema_context, ctx, evidence_block=evidence_block
+            )
         else:
             system_prompt = SQL_CORRECTION_SYSTEM_PROMPT
             user_prompt = build_correction_user_prompt(
@@ -231,6 +274,7 @@ def build_datalens_graph(
                 state.get("previous_sql") or "",
                 state.get("previous_error") or "",
                 ctx,
+                evidence_block=evidence_block,
             )
         try:
             completion = llm.generate(
@@ -483,6 +527,36 @@ def build_datalens_graph(
             )
         return {**state, "chart_spec": spec.model_dump(mode="json")}
 
+    # ── Stage 16 node: evidence-grounded answer composition + verification ──
+
+    def compose_answer_node(state: GraphState) -> GraphState:
+        if answer_composer is None or state.get("status") != "completed":
+            return state
+        execution = state.get("execution") or {}
+        try:
+            draft = answer_composer.compose(
+                question=state["question"],
+                columns=execution.get("columns") or [],
+                rows=execution.get("rows") or [],
+                row_count=execution.get("row_count") or 0,
+                truncated=bool(execution.get("truncated")),
+                analytics=state.get("analytics"),
+                evidence_items=state.get("selected_evidence") or [],
+                conversation_context=state.get("conversation_context"),
+            )
+        except Exception:
+            logger.exception("compose_answer node failed")
+            return state
+        if draft is None:
+            return state
+        verified = verify_answer(
+            draft,
+            rows=execution.get("rows") or [],
+            analytics=state.get("analytics"),
+            evidence_items=state.get("selected_evidence") or [],
+        )
+        return {**state, "verified_answer": verified.model_dump(mode="json")}
+
     def _answer_summary(state: GraphState) -> str:
         execution = state.get("execution") or {}
         status = state.get("status", "pending")
@@ -519,6 +593,8 @@ def build_datalens_graph(
             "semantic_warnings": state.get("semantic_warnings", []),
             "relevant_tables": state.get("relevant_tables", []),
             "retrieved_evidence": state.get("retrieved_evidence", []),
+            "selected_evidence": state.get("selected_evidence", []),
+            "evidence_block": state.get("evidence_block"),
             "columns": execution.get("columns", []),
             "rows": (execution.get("rows") or [])[
                 :_MAX_RESULT_PREVIEW_ROWS
@@ -529,6 +605,7 @@ def build_datalens_graph(
             "result_verification": state.get("result_verification"),
             "analytics": state.get("analytics"),
             "chart_spec": state.get("chart_spec"),
+            "verified_answer": state.get("verified_answer"),
             "answer_summary": _answer_summary(state),
             "error_message": state.get("error_message"),
         }
@@ -545,6 +622,7 @@ def build_datalens_graph(
     graph.add_node("verify_result", verify_result_node)
     graph.add_node("analyze_results", analyze_results_node)
     graph.add_node("specify_chart", specify_chart_node)
+    graph.add_node("compose_answer", compose_answer_node)
     graph.add_node("finalize", finalize)
 
     graph.add_edge(START, "analyze")
@@ -586,7 +664,8 @@ def build_datalens_graph(
     )
     graph.add_edge("verify_result", "analyze_results")
     graph.add_edge("analyze_results", "specify_chart")
-    graph.add_edge("specify_chart", "finalize")
+    graph.add_edge("specify_chart", "compose_answer")
+    graph.add_edge("compose_answer", "finalize")
     graph.add_edge("finalize", END)
 
     return graph.compile()

@@ -90,6 +90,11 @@ services:
       SQL_LLM_TIMEOUT_SECONDS: ${SQL_LLM_TIMEOUT_SECONDS:-60}
       SQL_LLM_MAX_ATTEMPTS: ${SQL_LLM_MAX_ATTEMPTS:-3}
 
+      # Stage 16 — verified answer composition (0 disables)
+      DATALENS_ANSWER_COMPOSITION: ${DATALENS_ANSWER_COMPOSITION:-1}
+      # Stage 16 — evidence injection into SQL prompts (0 = Stage 15 prompts)
+      DATALENS_EVIDENCE_INJECTION: ${DATALENS_EVIDENCE_INJECTION:-1}
+
       # Existing SQLite path
       PAPERS_DB_PATH: data/papers.db
     volumes:

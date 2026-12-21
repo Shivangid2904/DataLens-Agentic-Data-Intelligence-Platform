@@ -49,6 +49,11 @@ export interface DataLensQueryResponse {
   semantic_warnings?: string[]
   relevant_tables?: string[]
   retrieved_evidence?: Array<Record<string, unknown>>
+  /** Stage 16 — evidence selected for prompt injection + rendered block. */
+  selected_evidence?: Array<Record<string, unknown>>
+  evidence_block?: string | null
+  /** Stage 16 — verified, evidence-grounded answer (optional). */
+  verified_answer?: VerifiedAnswer | null
   columns?: string[]
   rows?: Array<Array<unknown>>
   row_count?: number
@@ -59,6 +64,27 @@ export interface DataLensQueryResponse {
   chart_spec?: ChartSpec | null
   answer_summary?: string | null
   error_message?: string | null
+}
+
+// ── Stage 16: verified answers ───────────────────────────────────────────────
+
+export interface VerifiedClaim {
+  kind: 'numerical' | 'documental'
+  text: string
+  status: 'supported' | 'unsupported'
+  reason?: string
+  citations?: string[]
+  evidence_refs?: string[]
+}
+
+export interface VerifiedAnswer {
+  /** verified | partial | uncertain */
+  status: string
+  text: string
+  claims?: VerifiedClaim[]
+  unverified_claims?: string[]
+  citations?: Array<Record<string, unknown>>
+  uncertainty?: string | null
 }
 
 // ── Analytics ───────────────────────────────────────────────────────────────

@@ -282,6 +282,43 @@ export default function WorkspacePage() {
             </div>
           )}
 
+          {/* Stage 16 — verified, evidence-grounded answer */}
+          {result?.verified_answer && state.phase !== 'failed' && (
+            <div className="dl-card p-4">
+              <div className="dl-label mb-1.5 flex items-center gap-2">
+                Verified answer
+                <span
+                  className="text-[0.7rem] px-1.5 py-0.5 rounded"
+                  style={{
+                    color:
+                      result.verified_answer.status === 'verified'
+                        ? 'var(--dl-success, #7fbf7f)'
+                        : 'var(--dl-warning)',
+                    border: '1px solid currentColor',
+                  }}
+                >
+                  {result.verified_answer.status}
+                </span>
+              </div>
+              {result.verified_answer.text ? (
+                <p className="text-[0.9rem] leading-relaxed" style={{ color: 'var(--dl-text)' }}>
+                  {result.verified_answer.text}
+                </p>
+              ) : (
+                <p className="text-[0.9rem] leading-relaxed" style={{ color: 'var(--dl-text-secondary)' }}>
+                  {result.verified_answer.uncertainty ??
+                    'No claims could be verified against the results or evidence.'}
+                </p>
+              )}
+              {(result.verified_answer.unverified_claims?.length ?? 0) > 0 && (
+                <p className="text-[0.78rem] mt-2" style={{ color: 'var(--dl-text-secondary)' }}>
+                  {result.verified_answer.unverified_claims!.length} claim(s) omitted — not
+                  supported by the query results or retrieved evidence.
+                </p>
+              )}
+            </div>
+          )}
+
           {/* Status banner for non-completed statuses */}
           {result && result.status !== 'completed' && (
             <div

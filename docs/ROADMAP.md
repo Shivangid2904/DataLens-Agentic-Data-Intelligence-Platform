@@ -161,3 +161,14 @@
   - Fresh Stage-15 benchmarks under Stage-14 code (`llama3.2:latest`): Chinook 30q → **12/30 (40.0%)** end-to-end, 96.6% execution success; OrbitIQ 20q → **3/20 (15.0%)** end-to-end, 90.0% execution success.
   - README rewrite, as-built `docs/ARCHITECTURE.md`, `docs/DEMO.md`, `docs/INTERVIEW.md`.
 - **Acceptance Criteria:** Measured (not assumed) verification of MCP, retrieval, and benchmarks; documentation reflects only verified behavior.
+
+### Stage 16 — Retrieval-Grounded Intelligence and Evaluation
+- **Status:** Complete (finalization audit passed — `docs/STAGE16_FINALIZATION_AUDIT.md`)
+- **Deliverables:**
+  - `agents/text_to_sql/evidence_context.py` — rank-based evidence selection (top-K, per-doc diversity, char budgets, rank-1 preservation, untrusted labelling); injected into generation + correction prompts; empty evidence preserves the Stage 15 prompt byte-for-byte.
+  - `agents/answer/` — `AnswerComposer` (atomic numerical/documental claims with E-id citations) + `verify_answer` (deterministic verification: figures vs execution results, document claims vs cited chunk lexical support; unsupported claims omitted; explicit uncertainty).
+  - `compose_answer` LangGraph node + `verified_answer` API/frontend surface; `DATALENS_ANSWER_COMPOSITION` / `DATALENS_EVIDENCE_INJECTION` ablation flags.
+  - `evaluation/run_stage16_eval.py` + `orbitiq_retrieval_benchmark.json` (14 graded queries) — retrieval Recall@K/MRR/nDCG, dataset isolation, routing accuracy, claim grounding, 3-way graph ablation.
+  - Security regression suite `test_stage16_security.py` (injection, cross-dataset leakage, unsupported claims, safety controls intact).
+- **Results:** retrieval isolation 100% both datasets; graph ablation (150 runs) — OrbitIQ completion 40%→85–90%, matches 2→6; Chinook completion 83%→90%, matches 11→14; verified-answer claim grounding 0.824. Artifacts: `evaluation/results/stage16_final*/`, `docs/EVALUATION.md` §11.
+- **Pending:** optional stronger-model comparison (qwen2.5:7b-instruct recommended) — not downloaded.

@@ -70,6 +70,7 @@ const NODE_LABELS: Record<string, string> = {
   verify_result: 'Result verification',
   analyze_results: 'Analytics',
   specify_chart: 'Chart specification',
+  compose_answer: 'Answer verification',
   finalize: 'Finalizing',
 }
 
