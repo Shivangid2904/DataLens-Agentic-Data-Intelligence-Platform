@@ -275,8 +275,9 @@ is covered by the qwen re-run above.
 ## 6. Backend test suite
 
 `TESTING=true pytest backend/tests --ignore backend/tests/test_app_hybrid_gate.py`
-— **1,100 passed, 38 skipped** (final run; see §9 for the single excluded
-file). Stage 13 adds `backend/tests/test_multidb_stage13.py` (22 tests:
+— **1,100 passed, 38 skipped** (Stage-13-era run, kept for history; the
+current Stage 16 suite reports **1,201 passed, 38 skipped** — see §11).
+Stage 13 adds `backend/tests/test_multidb_stage13.py` (22 tests:
 config resolution, engine-registry isolation, dataset routing, corpus
 isolation, scoped synonyms).
 Known exclusions/notes:
@@ -506,3 +507,9 @@ artifacts `evaluation/results/stage16_final_answer/`):
 
 **Not run:** Qwen 2.5 7B comparison (download not approved), repeated-run
 variance estimation, semantic-entailment evaluation of document claims.
+
+**Latest regression status (Stage 16 commit `336c868`):**
+`TESTING=true pytest backend/tests --ignore backend/tests/test_app_hybrid_gate.py`
+→ **1,201 passed, 38 skipped, 0 failed**; frontend `tsc -b`/`oxlint` clean,
+62/62 node tests, production build OK. This supersedes the Stage-13-era
+1,100-test figure in §6.

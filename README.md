@@ -95,6 +95,26 @@ Text-to-SQL benchmark: 50 questions (30 Chinook + 20 OrbitIQ) with materialized 
 
 Takeaway: pipeline mechanics (routing, validation, execution, isolation) are verified independently of model quality — generation success improved from 80% → 96% after the Stage 14 fixes, and a stronger local model roughly doubles end-to-end accuracy. Full methodology, per-category breakdowns, and failure analysis: [`docs/EVALUATION.md`](docs/EVALUATION.md).
 
+### Stage 16 — retrieval-grounded ablation (graph harness)
+
+Controlled A/B/C comparison through the compiled LangGraph workflow: same 50 questions, same model (`llama3.2:latest`), identical generation settings, one untimed warm-up per dataset, per-case rotated execution order. A = Stage 15 prompts + no composer; B = retrieved evidence injected into prompts; C = B + verified-answer composer.
+
+| Dataset | Configuration | Completion | Exact-result matches | Median latency |
+|---|---|---|---|---|
+| Chinook | A — Baseline | 25/30 | 11/25 | 16.5 s |
+| Chinook | B — Retrieval | 27/30 | 14/27 | 31.5 s |
+| Chinook | C — Verified | 26/30 | 14/26 | 74.0 s |
+| OrbitIQ | A — Baseline | 8/20 | 2/8 | 45.9 s |
+| OrbitIQ | B — Retrieval | 17/20 | 6/17 | 27.2 s |
+| OrbitIQ | C — Verified | 18/20 | 6/18 | 107.8 s |
+
+- **Completion** = queries reaching `status=completed`; **exact-result match** = strict ordered comparison against materialized ground truth, measured among completed queries only (denominators shown).
+- The Stage 15 rows above come from a different **direct-pipeline** harness and are not denominator-comparable with this graph-harness table.
+
+Evidence injection improved OrbitIQ query completion from 40% to 85%, while exact-result matches increased from 2/20 to 6/20 in the single-run benchmark. Across both datasets, exact-result matches increased from 13/50 (26%) in configuration A to 20/50 (40%) in configuration B.
+
+*Caveat: single run per configuration; llama3.2 is nondeterministic — treat the measured improvement cautiously until repeated-run evaluation is completed. Completion is not SQL accuracy.*
+
 ## Installation & Setup
 
 Prerequisites: Docker + Docker Compose, Python 3.11+, Node.js 20+, [Ollama](https://ollama.com) with `llama3.2` pulled.

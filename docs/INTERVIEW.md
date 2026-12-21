@@ -14,11 +14,11 @@ not a linear chain: validation failure or semantic-verification errors must
 route *back* to SQL generation with structured feedback, up to a cap. LangGraph
 (`backend/src/graph/workflow.py`) gives typed `GraphState`, explicit nodes
 (`analyze → retrieve → generate → validate → semantic_verify → execute →
-verify_result → analyze_results → specify_chart → finalize`), and conditional
+verify_result → analyze_results → specify_chart → compose_answer → finalize`), and conditional
 edges (`after_validate`, `after_semantic`, `after_execute`) that encode "never
 execute unvalidated SQL" as a graph invariant rather than an `if` buried in a
 handler. It also made the pipeline unit-testable node-by-node with mocked LLMs
-(1,100+ backend tests).
+(1,200+ backend tests).
 
 ### How does the correction loop work?
 `generate` produces `{sql, explanation}`; `validate` runs `SQLValidator`
