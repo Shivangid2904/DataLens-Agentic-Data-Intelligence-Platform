@@ -78,10 +78,13 @@ class LLMSettings:
         Read provider settings.
 
         Recognised variables:
-          LLM_PROVIDER            — provider id (default: ollama)
+          LLM_PROVIDER            — provider id (default: ollama; groq supported)
           OLLAMA_URL              — Ollama base URL
           OLLAMA_MODEL            — default model name
           SQL_LLM_MODEL           — optional model override for SQL generation
+          GROQ_BASE_URL           — Groq API base URL (provider=groq)
+          GROQ_MODEL              — Groq model id (provider=groq)
+          GROQ_API_KEY            — Groq credential, read by the provider only
           OLLAMA_TIMEOUT_SECONDS  — request timeout
           SQL_LLM_TIMEOUT_SECONDS — optional timeout override
           SQL_LLM_TEMPERATURE     — sampling temperature (default: 0)
@@ -89,6 +92,46 @@ class LLMSettings:
           SQL_LLM_MAX_ATTEMPTS    — total SQL generation attempts, 1-3 (default: 3)
         """
         provider = _env_str("LLM_PROVIDER", default=_DEFAULT_PROVIDER).lower()
+        if provider == "groq":
+            # Groq uses its own base URL and model namespace; OLLAMA_*
+            # variables must not leak into Groq settings.
+            return cls(
+                provider=provider,
+                base_url=_env_str(
+                    "GROQ_BASE_URL",
+                    default="https://api.groq.com/openai/v1",
+                ).rstrip("/"),
+                model=_env_str(
+                    "GROQ_MODEL",
+                    "SQL_LLM_MODEL",
+                    default="openai/gpt-oss-120b",
+                ),
+                timeout_seconds=_env_float(
+                    "SQL_LLM_TIMEOUT_SECONDS",
+                    "OLLAMA_TIMEOUT_SECONDS",
+                    default=_DEFAULT_TIMEOUT_SECONDS,
+                    minimum=1.0,
+                    maximum=300.0,
+                ),
+                temperature=_env_float(
+                    "SQL_LLM_TEMPERATURE",
+                    default=_DEFAULT_TEMPERATURE,
+                    minimum=0.0,
+                    maximum=2.0,
+                ),
+                max_tokens=_env_int(
+                    "SQL_LLM_MAX_TOKENS",
+                    default=_DEFAULT_MAX_TOKENS,
+                    minimum=32,
+                    maximum=4096,
+                ),
+                max_attempts=_env_int(
+                    "SQL_LLM_MAX_ATTEMPTS",
+                    default=_DEFAULT_MAX_ATTEMPTS,
+                    minimum=1,
+                    maximum=_MAX_ATTEMPTS_HARD_LIMIT,
+                ),
+            )
         return cls(
             provider=provider,
             base_url=_env_str("OLLAMA_URL", default=_DEFAULT_BASE_URL).rstrip("/"),
