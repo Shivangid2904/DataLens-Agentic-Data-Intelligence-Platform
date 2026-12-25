@@ -388,6 +388,35 @@
   letter-spacing: 0.06em;
 }
 
+/* ── Stage 18.5: evidence panel tabs + SQL highlighting ──────────────────── */
+
+.dl-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.85rem;
+  font-size: 0.8125rem;
+  font-weight: 550;
+  color: var(--dl-text-muted);
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  font-family: inherit;
+  transition: color 120ms ease, border-color 120ms ease;
+  white-space: nowrap;
+}
+.dl-tab:hover { color: var(--dl-text-secondary); }
+.dl-tab.active {
+  color: var(--dl-accent);
+  border-bottom-color: var(--dl-accent);
+}
+
+.dl-sql-keyword { color: var(--dl-accent); font-weight: 600; }
+.dl-sql-string { color: var(--dl-success); }
+.dl-sql-number { color: var(--dl-warning); }
+.dl-sql-comment { color: var(--dl-text-muted); font-style: italic; }
+
 /* ── Workspace layout ─────────────────────────────────────────────────────── */
 
 .dl-workspace-grid {

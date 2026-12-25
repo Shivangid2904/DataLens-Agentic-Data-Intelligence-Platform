@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { useDatalensQuery } from '../useDatalensQuery'
 import StageTimeline from '../components/StageTimeline'
+import EvidencePanel from '../components/EvidencePanel'
 import ResultsTable from '../components/ResultsTable'
 import ChartRenderer from '../components/ChartRenderer'
 import AnalyticsPanel from '../components/AnalyticsPanel'
@@ -410,6 +411,20 @@ export default function WorkspacePage() {
                 rowCount={result.row_count}
               />
             </div>
+          )}
+
+          {/* Stage 18.5 — evidence inspection: real backend payloads only.
+              Visible while running (live execution/timeline) and after any
+              terminal response, including failures. */}
+          {(running || result) && (
+            <EvidencePanel
+              result={result}
+              stages={state.stages}
+              running={running}
+              requestId={state.requestId}
+              liveRowCount={state.rowCount}
+              liveColumns={state.columns}
+            />
           )}
 
           {/* Empty state */}

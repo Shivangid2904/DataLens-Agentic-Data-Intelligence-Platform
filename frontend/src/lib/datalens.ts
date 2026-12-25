@@ -45,12 +45,12 @@ export interface DataLensQueryResponse {
   generated_sql?: string | null
   explanation?: string | null
   attempts?: number
-  attempts_log?: Array<Record<string, unknown>>
+  attempts_log?: AttemptLogEntry[]
   semantic_warnings?: string[]
   relevant_tables?: string[]
-  retrieved_evidence?: Array<Record<string, unknown>>
+  retrieved_evidence?: EvidenceItem[]
   /** Stage 16 — evidence selected for prompt injection + rendered block. */
-  selected_evidence?: Array<Record<string, unknown>>
+  selected_evidence?: EvidenceItem[]
   evidence_block?: string | null
   /** Stage 16 — verified, evidence-grounded answer (optional). */
   verified_answer?: VerifiedAnswer | null
@@ -64,6 +64,38 @@ export interface DataLensQueryResponse {
   chart_spec?: ChartSpec | null
   answer_summary?: string | null
   error_message?: string | null
+  /** Stage 17.4.2 — present when the retry loop stopped before max attempts. */
+  retry_stop_reason?: string | null
+}
+
+// ── Evidence inspection (Stage 18.5) ────────────────────────────────────────
+// Shapes mirror what the graph's finalize node actually places in the
+// response. Every field is optional — older/partial payloads must render.
+
+/** One retrieved or prompt-selected evidence chunk. */
+export interface EvidenceItem {
+  rank?: number
+  score?: number
+  retriever?: string
+  chunk_id?: string
+  doc_id?: string
+  doc_type?: string
+  source?: string
+  content?: string
+  tables?: string[]
+  columns?: string[]
+  [key: string]: unknown
+}
+
+/** One entry in attempts_log — a single SQL generation attempt outcome. */
+export interface AttemptLogEntry {
+  attempt?: number
+  outcome?: string
+  sql?: string
+  error_type?: string
+  validation_error?: string
+  diagnostics?: string[]
+  [key: string]: unknown
 }
 
 // ── Stage 16: verified answers ───────────────────────────────────────────────
@@ -75,6 +107,12 @@ export interface VerifiedClaim {
   reason?: string
   citations?: string[]
   evidence_refs?: string[]
+  /** Stage 17.2 — semantic verdict (documentary claims only). */
+  verdict?: 'supported' | 'contradicted' | 'insufficient' | 'unresolvable' | null
+  /** Stage 17.2 diagnostic — lexical overlap result (never a verdict). */
+  lexical_pass?: boolean | null
+  lexical_overlap_score?: number | null
+  evaluator?: 'deterministic' | 'llm' | string | null
 }
 
 export interface VerifiedAnswer {
@@ -85,6 +123,10 @@ export interface VerifiedAnswer {
   unverified_claims?: string[]
   citations?: Array<Record<string, unknown>>
   uncertainty?: string | null
+  /** Stage 17.2 — documentary claims sent to semantic evaluation. */
+  semantic_evaluated?: number
+  /** Stage 17.2 — claims the evaluator marked contradicted. */
+  contradicted_claims?: string[]
 }
 
 // ── Analytics ───────────────────────────────────────────────────────────────
