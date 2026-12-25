@@ -19,6 +19,9 @@ DataLens is a full-stack agentic analytics platform: a React workspace talks to 
 - **MCP server** — 8 typed tools (schema inspection, validated SQL execution, Text-to-SQL, knowledge search) over the official MCP Python SDK.
 - **Measurable quality** — 50-case Text-to-SQL benchmark suite (30 Chinook + 20 OrbitIQ) with materialized ground truth and published failure analysis.
 - **Evidence-grounded answers (Stage 16)** — retrieved corpus chunks are injected into generation/correction prompts as labelled untrusted data; a composer then decomposes the answer into atomic claims that are deterministically verified — numerical claims against SQL results, document claims against cited evidence. Unsupported claims are omitted; insufficient evidence yields an explicit uncertainty response.
+- **Evidence Inspection UI (Stage 18.5)** — every query exposes its internals: executed SQL with syntax highlighting and copy, retrieved evidence chunks with scores/metadata, execution stats, verification diagnostics, per-attempt history, and an SSE-event timeline.
+- **Pluggable LLM providers (Stage 17.5)** — Ollama (default, offline-capable) or Groq (`openai/gpt-oss-120b`) selected by `LLM_PROVIDER`, with per-call fallback to Ollama on recoverable Groq errors.
+- **Request observability (Stage 18.3)** — `X-Request-ID` propagation across REST responses, SSE envelopes, and structured request logs; shared 300 s REST/SSE query deadline (Stage 18.2).
 
 ## Architecture
 
@@ -28,7 +31,7 @@ flowchart LR
     FE -->|"REST + SSE"| API["FastAPI"]
     API --> LG["LangGraph Workflow<br/>analyze → retrieve → generate →<br/>validate → semantic_verify →<br/>correct ⇄ → execute → verify → chart →<br/>compose → verify-answer"]
     LG --> MCP["MCP Server (stdio)<br/>8 typed tools"]
-    LG --> LLM["Ollama<br/>llama3.2 / qwen2.5"]
+    LG --> LLM["LLM provider<br/>Ollama (default) · Groq (optional)"]
     LG --> PG[("PostgreSQL 16 + pgvector<br/>datalens · orbitiq")]
     MCP --> PG
 ```
@@ -72,7 +75,7 @@ Full control-by-control references: [`docs/ARCHITECTURE.md` §11](docs/ARCHITECT
 | Layer | Technology |
 |---|---|
 | Backend | Python 3.11, FastAPI, Pydantic v2, LangGraph |
-| LLM | Ollama (`llama3.2:latest` default; `qwen2.5:3b-instruct` for comparison runs) |
+| LLM | Ollama (`llama3.2:latest` default; `qwen2.5:3b-instruct` for comparison runs) or Groq `openai/gpt-oss-120b` via `LLM_PROVIDER=groq` with automatic Ollama fallback |
 | Database | PostgreSQL 16 + pgvector (HNSW) |
 | Embeddings | BAAI/bge-small-en-v1.5 (384-d); all-MiniLM-L6-v2 for the FAISS baseline |
 | Lexical search | rank-bm25 + Reciprocal Rank Fusion (k=60) |
@@ -115,6 +118,28 @@ Evidence injection improved OrbitIQ query completion from 40% to 85%, while exac
 
 *Caveat: single run per configuration; llama3.2 is nondeterministic — treat the measured improvement cautiously until repeated-run evaluation is completed. Completion is not SQL accuracy.*
 
+### Stage 17.5 — Groq provider comparison (retrieval config, 50 questions)
+
+Single bounded run, `openai/gpt-oss-120b` on GroqCloud, same prompts/scoring as the Stage 16 retrieval configuration:
+
+| Metric | Groq gpt-oss-120b | Ollama (Stage 16 / Stage 17 mean) |
+|---|---|---|
+| Exact-result matches | **31/50 (62%)** — Chinook 23/30, OrbitIQ 8/20 | 20/50 (40%) / ~41.3% |
+| Completion | 49/50 (98%) | 44/50 / ~47/50 |
+| Median / p95 latency | **2.8 s / 38.3 s** | ~25–34 s / ~86–97 s |
+| Provider calls | 43 Groq, 6 Ollama-fallback (HTTP 429), 1 failed generation | all Ollama |
+
+Single run — directional, not statistically conclusive. Recommendation recorded: Groq primary + Ollama fallback for hosted deployments; Ollama remains the default. Full report: [`docs/STAGE17_5_GROQ_COMPARISON.md`](docs/STAGE17_5_GROQ_COMPARISON.md).
+
+## Stage 18 — Product Hardening & Verification
+
+- **18.2 API reliability** — REST `/api/datalens/query` now enforces the same 300 s deadline as the SSE stream (HTTP 504, sanitized); `retry_stop_reason` surfaced in responses.
+- **18.3 Observability** — request-ID middleware (`X-Request-ID` header ↔ `request.state` ↔ response body ↔ SSE envelopes ↔ structured `datalens.request` logs); no bodies or secrets logged.
+- **18.5 Evidence Inspection UI** — tabbed panel (SQL / Evidence / Execution / Verification / Timeline) rendering only real backend payloads; dependency-free SQL highlighting; live `result_ready` updates.
+- **18.6 E2E verification** — 7 live queries across both datasets and both API surfaces; controlled DB-cancellation tests confirmed clean `CancelledError` propagation, transaction rollback, and connection-pool health under repeated timeouts.
+
+Verification totals: backend **1,352 passed / 38 skipped** (pre-existing `test_app_hybrid_gate.py` collection error excluded — see Testing), frontend **62 tests + lint + production build** all passing.
+
 ## Installation & Setup
 
 Prerequisites: Docker + Docker Compose, Python 3.11+, Node.js 20+, [Ollama](https://ollama.com) with `llama3.2` pulled.
@@ -134,6 +159,21 @@ docker compose ps            # all services healthy
 
 The compose stack auto-loads Chinook (`datalens` DB) and OrbitIQ (`orbitiq` DB) on fresh volumes, enables pgvector, applies `rag_chunks`, and creates the read-only `datalens_reader` role. To index retrieval corpora into pgvector, run the Stage 6 indexer (`backend/src/rag/indexer.py`) per dataset — see `evaluation/run_pgvector_benchmark.py` for a reference invocation.
 
+### Environment variables
+
+See `.env.example` for the full annotated list. Key settings:
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `POSTGRES_*`, `*_READER_*` | Yes (compose) | Database credentials; reader role is SELECT-only |
+| `OLLAMA_URL`, `OLLAMA_MODEL` | For Ollama | Local LLM endpoint and model (default `llama3.2`) |
+| `LLM_PROVIDER` | No | `ollama` (default) or `groq` |
+| `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_BASE_URL` | If `LLM_PROVIDER=groq` | Hosted provider credentials — **secret; never commit** |
+| `SQL_LLM_TIMEOUT_SECONDS`, `SQL_LLM_MAX_ATTEMPTS` | No | LLM call timeout / correction attempts |
+| `SQL_QUERY_TIMEOUT_SECONDS`, `SQL_MAX_RESULT_ROWS` | No | DB statement timeout / result cap |
+| `DATALENS_ANSWER_COMPOSITION`, `DATALENS_EVIDENCE_INJECTION` | No | Stage 16 feature toggles (`0` disables) |
+| `VITE_API_PROXY_TARGET` | Docker only | Frontend dev-server API proxy target |
+
 ## Example Questions
 
 **Chinook**
@@ -150,8 +190,8 @@ The compose stack auto-loads Chinook (`datalens` DB) and OrbitIQ (`orbitiq` DB) 
 ## Testing
 
 ```bash
-# Backend (1,201 tests; test_app_hybrid_gate.py excluded — pre-existing
-# collection error documented in docs/EVALUATION.md §6)
+# Backend (1,352 tests; test_app_hybrid_gate.py excluded — pre-existing
+# collection error: it imports a non-existent `app` module)
 TESTING=true pytest backend/tests --ignore backend/tests/test_app_hybrid_gate.py
 
 # Frontend
@@ -172,14 +212,23 @@ python evaluation/run_text_to_sql_benchmark.py --dataset evaluation/datasets/orb
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Stage-by-stage delivery history |
 | [`docs/DEMO.md`](docs/DEMO.md) | 60–90 s demo script + recording checklist |
 | [`docs/INTERVIEW.md`](docs/INTERVIEW.md) | Technical interview preparation grounded in the code |
+| [`docs/STAGE17_5_GROQ_COMPARISON.md`](docs/STAGE17_5_GROQ_COMPARISON.md) | Groq vs Ollama benchmark report |
+| [`docs/STAGE17_5_ORBITIQ_FAILURE_ANALYSIS.md`](docs/STAGE17_5_ORBITIQ_FAILURE_ANALYSIS.md) | Post-benchmark failure analysis |
 
 ## Limitations
 
-- **Model-bounded accuracy** — local 3B-class models achieve 15–53% end-to-end on the benchmarks; pipeline safety/validation rates are much higher. A stronger model is the single biggest lever.
+- **Model-bounded accuracy** — local 3B-class models achieve 15–53% end-to-end on the benchmarks; Groq `gpt-oss-120b` reached 62% exact-match in a single run. Pipeline safety/validation rates are much higher. A stronger model is the single biggest lever.
+- **Local Ollama latency** — CPU inference measured 64–282 s per query in Stage 18.6 live E2E tests, close to the shared 300 s REST/SSE deadline; hosted Groq is ~10× faster (median 2.8 s).
+- **OrbitIQ join quality** — complex OrbitIQ questions can produce invalid joins on the local model; validation/execution safeguards catch them safely, but the question fails rather than self-corrects (execution-stage failures have no automatic retry — open decision).
+- **Zero-child-row semantics** — INNER JOIN excludes parent entities with no child rows (e.g. 71 Chinook artists without albums); a LEFT JOIN preference is an open decision pending explicit evaluation.
 - **MCP transport is stdio only** — no HTTP transport; MCP tools serve the default (Chinook) dataset context.
 - **Retrieval grounding is lexical, not entailment** — document claims are verified by citation resolution + vocabulary overlap with the cited chunk, not full semantic entailment; numerical claims verify exact/near figures only.
 - **No pinned LLM seed** — benchmark runs exhibit a few cases of run-to-run churn.
-- **Single-node deployment** — Docker Compose dev topology; no horizontal scaling, auth, or multi-tenancy.
+- **Single-node deployment** — Docker Compose dev topology; no horizontal scaling, auth, or multi-tenancy. Cloud deployment architecture was designed (Stage 18.1) but not yet implemented.
+
+## License
+
+No `LICENSE` file is present in this repository — all rights reserved. Contact the author for licensing terms.
 
 ## Future Improvements
 
