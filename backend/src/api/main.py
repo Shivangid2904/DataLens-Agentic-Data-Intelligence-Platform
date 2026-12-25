@@ -10,8 +10,11 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import asyncio
 import json
+import logging
 from pathlib import Path
 import sqlite3
+import time
+import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
@@ -527,6 +530,34 @@ def create_app(config: Optional[APIConfig] = None) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    # Stage 18.3 — lightweight request observability. Assigns/propagates a
+    # request ID (X-Request-ID header ↔ request.state ↔ response header),
+    # and logs method/path/status/duration only — never bodies, headers,
+    # or secrets.
+    request_log = logging.getLogger("datalens.request")
+
+    @app.middleware("http")
+    async def request_observability_middleware(request: Request, call_next):
+        rid = request.headers.get("x-request-id") or uuid.uuid4().hex
+        request.state.request_id = rid
+        start = time.perf_counter()
+        status_code = 500
+        try:
+            response = await call_next(request)
+            status_code = response.status_code
+            response.headers["X-Request-ID"] = rid
+            return response
+        finally:
+            duration_ms = (time.perf_counter() - start) * 1000
+            request_log.info(
+                "%s %s -> %s %.1fms request_id=%s",
+                request.method,
+                request.url.path,
+                status_code,
+                duration_ms,
+                rid,
+            )
 
     # Standardized Error Handlers
     @app.exception_handler(StarletteHTTPException)

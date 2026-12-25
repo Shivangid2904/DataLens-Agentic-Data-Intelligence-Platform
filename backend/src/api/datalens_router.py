@@ -50,6 +50,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/datalens", tags=["DataLens"])
 
 #: Stage 11 SSE tuning — heartbeat interval and overall query timeout.
+#: Stage 18.2: the deadline is shared by the SSE stream AND the REST
+#: endpoint so both surfaces enforce the same bound.
 SSE_HEARTBEAT_SECONDS = 15.0
 SSE_QUERY_TIMEOUT_SECONDS = 300.0
 
@@ -68,6 +70,14 @@ def _evidence_injection_enabled() -> bool:
     """Stage 16 flag: DATALENS_EVIDENCE_INJECTION=0 restores Stage 15 prompts."""
     return os.getenv("DATALENS_EVIDENCE_INJECTION", "1").strip().lower() not in {
         "0", "false", "no", "off",
+    }
+
+
+def _semantic_verification_enabled() -> bool:
+    """Stage 17.2 flag: DATALENS_SEMANTIC_VERIFICATION=1 enables semantic
+    claim evaluation. Default disabled → Stage 16 behavior."""
+    return os.getenv("DATALENS_SEMANTIC_VERIFICATION", "0").strip().lower() in {
+        "1", "true", "yes", "on",
     }
 
 
@@ -110,6 +120,12 @@ class DataLensQueryResponse(BaseModel):
     chart_spec: Optional[dict[str, Any]] = None
     answer_summary: Optional[str] = None
     error_message: Optional[str] = None
+    #: Stage 17.4.2 — why the retry loop stopped early (e.g. repeated_sql),
+    #: when it did. None on normal completion.
+    retry_stop_reason: Optional[str] = None
+    #: Stage 18.3 — request correlation ID (matches X-Request-ID header and
+    #: server logs; SSE events carry the same value in their envelope).
+    request_id: Optional[str] = None
     #: Stage 13 — dataset the query ran against.
     database: str = DEFAULT_DATASET
 
@@ -208,7 +224,8 @@ async def _get_graph(
     ctx_key = id(ctx.text_to_sql)
     composer_key = _answer_composition_enabled()
     inject_key = _evidence_injection_enabled()
-    cache_key = (ctx_key, composer_key, inject_key)
+    sem_key = _semantic_verification_enabled()
+    cache_key = (ctx_key, composer_key, inject_key, sem_key)
     if graph is None or graph_keys.get(database) != cache_key:
         if ctx.text_to_sql is None:
             return None
@@ -216,17 +233,26 @@ async def _get_graph(
             graph = graphs.get(database)
             if graph is None or graph_keys.get(database) != cache_key:
                 composer = None
+                semantic_evaluator = None
                 if composer_key:
-                    from backend.src.agents.answer import AnswerComposer
+                    from backend.src.agents.answer import (
+                        AnswerComposer,
+                        LLMSemanticEvaluator,
+                    )
 
                     composer = AnswerComposer(
                         llm=ctx.text_to_sql.generator.llm
                     )
+                    if sem_key:
+                        semantic_evaluator = LLMSemanticEvaluator(
+                            llm=ctx.text_to_sql.generator.llm
+                        )
                 graph = build_datalens_graph(
                     ctx.text_to_sql,
                     retriever=ctx.retriever,
                     answer_composer=composer,
                     inject_evidence=inject_key,
+                    semantic_evaluator=semantic_evaluator,
                 )
                 graphs[database] = graph
                 graph_keys[database] = cache_key
@@ -294,14 +320,43 @@ async def datalens_query(
     if graph is None:
         return _unavailable("The DataLens workflow is not configured.")
 
+    # Stage 18.3 — reuse the observability middleware's request ID when
+    # present so logs, the X-Request-ID header and this response correlate.
+    request_id = getattr(request.state, "request_id", None) or str(
+        uuid.uuid4()
+    )
+    logger.info(
+        "datalens query started: %s database=%s question_len=%d",
+        request_id,
+        database,
+        len(body.question or ""),
+    )
+
     try:
-        response = await run_question(
-            graph,
-            body.question,
-            conversation_context=body.conversation_context,
+        # Stage 18.2 — same overall deadline as the SSE stream. wait_for
+        # cancels the graph task on timeout; no partial state is returned.
+        response = await asyncio.wait_for(
+            run_question(
+                graph,
+                body.question,
+                conversation_context=body.conversation_context,
+            ),
+            timeout=SSE_QUERY_TIMEOUT_SECONDS,
+        )
+    except asyncio.TimeoutError:
+        logger.warning(
+            "datalens query timed out: %s database=%s", request_id, database
+        )
+        return JSONResponse(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            content=ErrorResponse(
+                error="TimeoutError",
+                detail="The query exceeded the allowed execution time.",
+                status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            ).model_dump(),
         )
     except Exception:
-        logger.exception("datalens query failed")
+        logger.exception("datalens query failed: %s", request_id)
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content=ErrorResponse(
@@ -316,6 +371,7 @@ async def datalens_query(
     payload.setdefault("status", "completed" if response.get("row_count") else "unknown")
     payload.setdefault("question", body.question)
     payload.setdefault("database", database)
+    payload["request_id"] = request_id
     return DataLensQueryResponse(**payload)
 
 
@@ -548,7 +604,9 @@ async def datalens_query_stream(
     if graph is None:
         return _unavailable("The DataLens workflow is not configured.")
 
-    request_id = str(uuid.uuid4())
+    request_id = getattr(request.state, "request_id", None) or str(
+        uuid.uuid4()
+    )
     logger.info(
         "datalens stream started: %s database=%s question_len=%d",
         request_id,

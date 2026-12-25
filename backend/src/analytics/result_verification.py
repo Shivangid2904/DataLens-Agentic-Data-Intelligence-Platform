@@ -101,11 +101,25 @@ def _sqlglot_features(sql: Optional[str]) -> dict[str, Any]:
         if sel.args.get("group") is not None:
             features["has_group_by"] = True
             features["group_columns"].extend(
-                c.alias_or_name for c in sel.args["group"].expressions
+                _group_column_label(c) for c in sel.args["group"].expressions
             )
         for f in sel.find_all(sqlglot.exp.AggFunc):
             features["has_aggregate"] = True
     return features
+
+
+def _group_column_label(expr: Any) -> str:
+    """
+    Human-readable label for a GROUP BY expression.
+
+    `alias_or_name` strips table qualifiers (`artist.name` → `name`), which
+    made grain matching blind to the entity being grouped (Stage 18.2 fix).
+    Qualified columns keep `table.column` so question words like "artist"
+    still match; non-column expressions fall back to alias_or_name.
+    """
+    if isinstance(expr, sqlglot.exp.Column) and expr.table:
+        return f"{expr.table}.{expr.name}"
+    return expr.alias_or_name
 
 
 def _check_empty(row_count: int, truncated: bool) -> list[VerificationDiagnostic]:
