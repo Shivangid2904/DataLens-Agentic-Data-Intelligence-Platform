@@ -1,16 +1,20 @@
 # DataLens — Agentic Data Intelligence Platform
 
-**Ask natural-language questions over relational databases and get verified SQL, results, charts, and evidence — safely.**
+**Ask a question in plain English. Get validated SQL, results, a chart and the evidence behind the answer.**
 
 DataLens is a full-stack agentic analytics platform: a React workspace talks to a FastAPI backend that orchestrates a LangGraph workflow — question analysis → hybrid retrieval → evidence-grounded SQL generation → AST validation → semantic verification → bounded self-correction → read-only execution → analytics & visualization → **claim-level answer verification**. It runs against **two independent PostgreSQL databases** (a Chinook music store and an OrbitIQ space-mission dataset) with per-dataset isolation, an MCP tool server, and a reproducible evaluation harness.
 
-> **Demo:** *(recording in progress — see `docs/DEMO.md` for the script and checklist)*
+## Highlights
+
+- **62% exact-match accuracy** on the 50-question benchmark with Groq `openai/gpt-oss-120b` (31/50) — a **single recorded run**, directional rather than conclusive; see [Evaluation](#evaluation).
+- **Median 2.8 s** end-to-end latency with Groq vs ~25–34 s on local Ollama — hosted inference is roughly 10× faster.
+- **1,352 backend tests** passing (38 skipped) and **62 frontend tests** plus lint and production build — all green. Tests check software behaviour, not model accuracy.
 
 ---
 
 ## Key Capabilities
 
-- **Natural-language analytics** — "Which genre generated the most revenue?", "How did launch activity change by decade?" → verified SQL + results + chart + explanation.
+- **Natural-language analytics** — "Which genre generated the most revenue?", "How did launch activity change by decade?" → validated SQL + results + chart + explanation.
 - **Two isolated datasets** — Chinook (music store, 11 tables) and OrbitIQ (space missions, 4 tables + derived MRI metrics) behind one UI with a dataset selector.
 - **Hybrid RAG** — PostgreSQL `pgvector` + `BAAI/bge-small-en-v1.5` dense retrieval fused with BM25 lexical search via Reciprocal Rank Fusion; per-dataset corpora with hard metadata filtering.
 - **Defense-in-depth SQL safety** — SQLGlot AST validation, read-only transactions, a SELECT-only `datalens_reader` role, row caps, statement timeouts, dangerous-function denylist, and re-validation after every LLM correction.
@@ -18,10 +22,10 @@ DataLens is a full-stack agentic analytics platform: a React workspace talks to 
 - **Real-time UX** — SSE streaming of workflow stages, Recharts visualizations driven by a typed `ChartSpec`, KPI cards, verification warnings, query history.
 - **MCP server** — 8 typed tools (schema inspection, validated SQL execution, Text-to-SQL, knowledge search) over the official MCP Python SDK.
 - **Measurable quality** — 50-case Text-to-SQL benchmark suite (30 Chinook + 20 OrbitIQ) with materialized ground truth and published failure analysis.
-- **Evidence-grounded answers (Stage 16)** — retrieved corpus chunks are injected into generation/correction prompts as labelled untrusted data; a composer then decomposes the answer into atomic claims that are deterministically verified — numerical claims against SQL results, document claims against cited evidence. Unsupported claims are omitted; insufficient evidence yields an explicit uncertainty response.
-- **Evidence Inspection UI (Stage 18.5)** — every query exposes its internals: executed SQL with syntax highlighting and copy, retrieved evidence chunks with scores/metadata, execution stats, verification diagnostics, per-attempt history, and an SSE-event timeline.
-- **Pluggable LLM providers (Stage 17.5)** — Ollama (default, offline-capable) or Groq (`openai/gpt-oss-120b`) selected by `LLM_PROVIDER`, with per-call fallback to Ollama on recoverable Groq errors.
-- **Request observability (Stage 18.3)** — `X-Request-ID` propagation across REST responses, SSE envelopes, and structured request logs; shared 300 s REST/SSE query deadline (Stage 18.2).
+- **Evidence-grounded answers** — retrieved corpus chunks are injected into generation/correction prompts as labelled untrusted data; a composer then decomposes the answer into atomic claims that are deterministically verified — numerical claims against SQL results, document claims against cited evidence. Unsupported claims are omitted; insufficient evidence yields an explicit uncertainty response.
+- **Evidence Inspection UI** — every query exposes its internals: executed SQL with syntax highlighting and copy, retrieved evidence chunks with scores/metadata, execution stats, verification diagnostics, per-attempt history, and an SSE-event timeline.
+- **Pluggable LLM providers** — Ollama (default, offline-capable) or Groq (`openai/gpt-oss-120b`) selected by `LLM_PROVIDER`, with per-call fallback to Ollama on recoverable Groq errors.
+- **Request observability** — `X-Request-ID` propagation across REST responses, SSE envelopes, and structured request logs; shared 300 s REST/SSE query deadline.
 
 ## Architecture
 
@@ -42,13 +46,13 @@ Component details: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 
 1. **Analyze** — a deterministic, LLM-free analyzer scores tables/columns against the question, detects operations (aggregation, grouping, ordering, temporal series), and decides whether the question is supported. Ambiguous questions abstain before any LLM call.
 2. **Retrieve** — the dataset-scoped retriever runs dense (pgvector + BGE embeddings) and lexical (BM25) searches, fuses them with RRF, and returns evidence chunks tagged to the dataset. A budgeted selector picks the top evidence (rank-ordered, per-document diversity cap, character budget) and renders it as a labelled *untrusted data* block.
-3. **Generate** — the LLM produces a single PostgreSQL `SELECT` from the schema context (high-confidence tables only) plus the evidence block — schema examples and glossary definitions that ground table/column choices. Empty evidence produces the byte-identical Stage 15 prompt.
+3. **Generate** — the LLM produces a single PostgreSQL `SELECT` from the schema context (high-confidence tables only) plus the evidence block — schema examples and glossary definitions that ground table/column choices. Empty evidence produces a byte-identical prompt to the pre-evidence-injection baseline.
 4. **Validate** — SQLGlot AST validation rejects non-SELECT statements, dangerous functions, unknown tables/columns, and unsafe patterns — never keyword matching.
 5. **Semantic verify** — question-scoped checks catch invalid GROUP BY usage, unnecessary grain-multiplying joins, missing ORDER BY, nested aggregates, and extreme-value subqueries that can't return ranked lists.
 6. **Correct (bounded)** — sanitized diagnostics feed back to the LLM, max 3 attempts; every retry re-validates.
 7. **Execute** — only through the safe executor: `READ ONLY` transaction, `datalens_reader` role, row cap, statement timeout.
 8. **Verify & visualize** — result diagnostics (warnings only), deterministic analytics, rule-based `ChartSpec` → Recharts/KPI cards, and a grounded answer summary.
-9. **Compose & verify the answer (Stage 16)** — the composer emits atomic claims (numerical / documental with evidence citations); the verifier checks every figure against execution results and every document claim against the cited chunk's content. Only supported claims reach the user; the rest are reported as unverified or trigger an explicit uncertainty response. Disable with `DATALENS_ANSWER_COMPOSITION=0`; disable evidence injection with `DATALENS_EVIDENCE_INJECTION=0`.
+9. **Compose & verify the answer** — the composer emits atomic claims (numerical / documental with evidence citations); the verifier checks every figure against execution results and every document claim against the cited chunk's content. Only supported claims reach the user; the rest are reported as unverified or trigger an explicit uncertainty response. Disable with `DATALENS_ANSWER_COMPOSITION=0`; disable evidence injection with `DATALENS_EVIDENCE_INJECTION=0`.
 
 ## Multi-Database Support
 
@@ -68,6 +72,8 @@ Isolation is structural: separate databases, separate engine pools per `(role, D
 - **Dataset routing** — the `database` parameter selects a per-dataset `PostgresConfig`; engines are pooled per DSN so datasets cannot share connections.
 - **No credential exposure** — env-only config, masked DSNs in logs, sanitized error messages, `.env` git-ignored.
 
+These controls substantially reduce injection and data-exposure risk but are **not a complete guarantee against all SQL attacks** — DataLens is intended for controlled, single-user demo and portfolio use, not multi-tenant production exposure.
+
 Full control-by-control references: [`docs/ARCHITECTURE.md` §11](docs/ARCHITECTURE.md).
 
 ## Technology Stack
@@ -84,23 +90,23 @@ Full control-by-control references: [`docs/ARCHITECTURE.md` §11](docs/ARCHITECT
 | Testing | pytest (backend), node:test (frontend) |
 | Infra | Docker Compose, GitHub Actions CI |
 
-## Benchmark Results
+## Evaluation
 
-Text-to-SQL benchmark: 50 questions (30 Chinook + 20 OrbitIQ) with materialized ground truth, run end-to-end through the live pipeline against local Ollama.
+Text-to-SQL benchmark: **50 questions — 30 Chinook + 20 OrbitIQ** — with materialized ground truth, run end-to-end through the live pipeline. Each row below is a **single recorded run**; llama3.2 is nondeterministic, so figures are directional, not statistically conclusive.
 
 | Run | Model | End-to-end success | Execution success (validated SQL) | Avg latency |
 |---|---|---|---|---|
-| Chinook — Stage 15 (current) | llama3.2:latest | **12/30 (40%)** | 96.6% | ~47 s |
-| Chinook — Stage 13 | llama3.2:latest | 9/30 (30%) | 95.8% | ~64 s |
-| Chinook — Stage 13 controlled | qwen2.5:3b-instruct | 16/30 (53%) | 100% | ~45 s |
-| OrbitIQ — Stage 15 (current) | llama3.2:latest | **3/20 (15%)** | 90.0% | ~60 s |
-| OrbitIQ — Stage 13 | llama3.2:latest | 3/20 (15%) | 81.8% | ~53 s |
+| Chinook — current pipeline | llama3.2:latest | **12/30 (40%)** | 96.6% | ~47 s |
+| Chinook — earlier run | llama3.2:latest | 9/30 (30%) | 95.8% | ~64 s |
+| Chinook — controlled | qwen2.5:3b-instruct | 16/30 (53%) | 100% | ~45 s |
+| OrbitIQ — current pipeline | llama3.2:latest | **3/20 (15%)** | 90.0% | ~60 s |
+| OrbitIQ — earlier run | llama3.2:latest | 3/20 (15%) | 81.8% | ~53 s |
 
-Takeaway: pipeline mechanics (routing, validation, execution, isolation) are verified independently of model quality — generation success improved from 80% → 96% after the Stage 14 fixes, and a stronger local model roughly doubles end-to-end accuracy. Full methodology, per-category breakdowns, and failure analysis: [`docs/EVALUATION.md`](docs/EVALUATION.md).
+Takeaway: pipeline mechanics (routing, validation, execution, isolation) are verified independently of model quality. On Chinook, SQL generation/validation success — the share of the 30 cases whose generated SQL passed validation — rose from 80.0% (24/30, earlier llama3.2 run) to 96.7% (29/30, current pipeline); see [`docs/EVALUATION.md` §10](docs/EVALUATION.md#10-stage-15-re-benchmarks-under-stage-14-code) for the full table. Model choice also matters: qwen2.5 scored 53% end-to-end on Chinook against 30% for llama3.2 in the earlier run (same harness, single runs — see caveat below). Full methodology, per-category breakdowns, and failure analysis: [`docs/EVALUATION.md`](docs/EVALUATION.md).
 
-### Stage 16 — retrieval-grounded ablation (graph harness)
+### Retrieval-grounded ablation (graph harness)
 
-Controlled A/B/C comparison through the compiled LangGraph workflow: same 50 questions, same model (`llama3.2:latest`), identical generation settings, one untimed warm-up per dataset, per-case rotated execution order. A = Stage 15 prompts + no composer; B = retrieved evidence injected into prompts; C = B + verified-answer composer.
+Controlled A/B/C comparison through the compiled LangGraph workflow: same 50 questions, same model (`llama3.2:latest`), identical generation settings, one untimed warm-up per dataset, per-case rotated execution order. A = baseline prompts, no composer; B = retrieved evidence injected into prompts; C = B + verified-answer composer.
 
 | Dataset | Configuration | Completion | Exact-result matches | Median latency |
 |---|---|---|---|---|
@@ -112,33 +118,33 @@ Controlled A/B/C comparison through the compiled LangGraph workflow: same 50 que
 | OrbitIQ | C — Verified | 18/20 | 6/18 | 107.8 s |
 
 - **Completion** = queries reaching `status=completed`; **exact-result match** = strict ordered comparison against materialized ground truth, measured among completed queries only (denominators shown).
-- The Stage 15 rows above come from a different **direct-pipeline** harness and are not denominator-comparable with this graph-harness table.
+- The Ollama table above comes from a different **direct-pipeline** harness and is not denominator-comparable with this graph-harness table.
 
 Evidence injection improved OrbitIQ query completion from 40% to 85%, while exact-result matches increased from 2/20 to 6/20 in the single-run benchmark. Across both datasets, exact-result matches increased from 13/50 (26%) in configuration A to 20/50 (40%) in configuration B.
 
 *Caveat: single run per configuration; llama3.2 is nondeterministic — treat the measured improvement cautiously until repeated-run evaluation is completed. Completion is not SQL accuracy.*
 
-### Stage 17.5 — Groq provider comparison (retrieval config, 50 questions)
+### Groq provider comparison (retrieval config, 50 questions)
 
-Single bounded run, `openai/gpt-oss-120b` on GroqCloud, same prompts/scoring as the Stage 16 retrieval configuration:
+Single bounded run, `openai/gpt-oss-120b` on GroqCloud, same prompts/scoring as the retrieval-grounded configuration above:
 
-| Metric | Groq gpt-oss-120b | Ollama (Stage 16 / Stage 17 mean) |
+| Metric | Groq gpt-oss-120b | Ollama (retrieval run / comparison mean) |
 |---|---|---|
 | Exact-result matches | **31/50 (62%)** — Chinook 23/30, OrbitIQ 8/20 | 20/50 (40%) / ~41.3% |
 | Completion | 49/50 (98%) | 44/50 / ~47/50 |
-| Median / p95 latency | **2.8 s / 38.3 s** | ~25–34 s / ~86–97 s |
-| Provider calls | 43 Groq, 6 Ollama-fallback (HTTP 429), 1 failed generation | all Ollama |
+| Mean / median / p95 latency | **8.8 s / 2.8 s / 38.3 s** | ~39–43 s / ~25–34 s / ~86–97 s |
+| Provider calls | 50 total: 43 Groq, 6 Ollama-fallback (HTTP 429), 1 failed generation | all Ollama |
 
-Single run — directional, not statistically conclusive. Recommendation recorded: Groq primary + Ollama fallback for hosted deployments; Ollama remains the default. Full report: [`docs/STAGE17_5_GROQ_COMPARISON.md`](docs/STAGE17_5_GROQ_COMPARISON.md).
+Fallback detail: 6 calls (12% of the 50 scored calls) hit Groq free-tier HTTP 429 rate limits and were served by Ollama fallback — all completed. Single run — directional, not statistically conclusive. Recommendation recorded: Groq primary + Ollama fallback for hosted deployments; Ollama remains the default. Full report: [`docs/STAGE17_5_GROQ_COMPARISON.md`](docs/STAGE17_5_GROQ_COMPARISON.md).
 
-## Stage 18 — Product Hardening & Verification
+## Reliability & Observability
 
-- **18.2 API reliability** — REST `/api/datalens/query` now enforces the same 300 s deadline as the SSE stream (HTTP 504, sanitized); `retry_stop_reason` surfaced in responses.
-- **18.3 Observability** — request-ID middleware (`X-Request-ID` header ↔ `request.state` ↔ response body ↔ SSE envelopes ↔ structured `datalens.request` logs); no bodies or secrets logged.
-- **18.5 Evidence Inspection UI** — tabbed panel (SQL / Evidence / Execution / Verification / Timeline) rendering only real backend payloads; dependency-free SQL highlighting; live `result_ready` updates.
-- **18.6 E2E verification** — 7 live queries across both datasets and both API surfaces; controlled DB-cancellation tests confirmed clean `CancelledError` propagation, transaction rollback, and connection-pool health under repeated timeouts.
+- **Shared query deadline** — REST `/api/datalens/query` and the SSE stream enforce the same 300 s timeout; REST returns a sanitized HTTP 504 on expiry.
+- **Request-ID propagation** — `X-Request-ID` header ↔ `request.state` ↔ response body ↔ SSE envelopes ↔ structured `datalens.request` logs; no bodies or secrets logged.
+- **Cancellation safety** — verified live: `asyncio.wait_for`/task cancellation propagates cleanly, `READ ONLY` transactions roll back, and connections return to the pool with no exhaustion under repeated timeouts.
+- **Failure transparency** — per-attempt history and `retry_stop_reason` are surfaced in responses; user-facing errors are sanitized (no stack traces or internals).
 
-Verification totals: backend **1,352 passed / 38 skipped** (pre-existing `test_app_hybrid_gate.py` collection error excluded — see Testing), frontend **62 tests + lint + production build** all passing.
+Verification totals: backend **1,352 passed / 38 skipped** (`test_app_hybrid_gate.py` excluded — pre-existing collection error, see [Testing](#testing)), frontend **62 tests + lint + production build** all passing.
 
 ## Installation & Setup
 
@@ -157,7 +163,7 @@ docker compose ps            # all services healthy
 # Backend:  http://localhost:8001/docs       (Swagger UI)
 ```
 
-The compose stack auto-loads Chinook (`datalens` DB) and OrbitIQ (`orbitiq` DB) on fresh volumes, enables pgvector, applies `rag_chunks`, and creates the read-only `datalens_reader` role. To index retrieval corpora into pgvector, run the Stage 6 indexer (`backend/src/rag/indexer.py`) per dataset — see `evaluation/run_pgvector_benchmark.py` for a reference invocation.
+The compose stack auto-loads Chinook (`datalens` DB) and OrbitIQ (`orbitiq` DB) on fresh volumes, enables pgvector, applies `rag_chunks`, and creates the read-only `datalens_reader` role. To index retrieval corpora into pgvector, run the retrieval indexer (`backend/src/rag/indexer.py`) per dataset — see `evaluation/run_pgvector_benchmark.py` for a reference invocation.
 
 ### Environment variables
 
@@ -171,7 +177,7 @@ See `.env.example` for the full annotated list. Key settings:
 | `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_BASE_URL` | If `LLM_PROVIDER=groq` | Hosted provider credentials — **secret; never commit** |
 | `SQL_LLM_TIMEOUT_SECONDS`, `SQL_LLM_MAX_ATTEMPTS` | No | LLM call timeout / correction attempts |
 | `SQL_QUERY_TIMEOUT_SECONDS`, `SQL_MAX_RESULT_ROWS` | No | DB statement timeout / result cap |
-| `DATALENS_ANSWER_COMPOSITION`, `DATALENS_EVIDENCE_INJECTION` | No | Stage 16 feature toggles (`0` disables) |
+| `DATALENS_ANSWER_COMPOSITION`, `DATALENS_EVIDENCE_INJECTION` | No | Answer-composition / evidence-injection toggles (`0` disables) |
 | `VITE_API_PROXY_TARGET` | Docker only | Frontend dev-server API proxy target |
 
 ## Example Questions
@@ -218,13 +224,13 @@ python evaluation/run_text_to_sql_benchmark.py --dataset evaluation/datasets/orb
 ## Limitations
 
 - **Model-bounded accuracy** — local 3B-class models achieve 15–53% end-to-end on the benchmarks; Groq `gpt-oss-120b` reached 62% exact-match in a single run. Pipeline safety/validation rates are much higher. A stronger model is the single biggest lever.
-- **Local Ollama latency** — CPU inference measured 64–282 s per query in Stage 18.6 live E2E tests, close to the shared 300 s REST/SSE deadline; hosted Groq is ~10× faster (median 2.8 s).
+- **Local Ollama latency** — CPU inference measured 64–282 s per query in live end-to-end tests, close to the shared 300 s REST/SSE deadline; hosted Groq is ~10× faster (median 2.8 s).
 - **OrbitIQ join quality** — complex OrbitIQ questions can produce invalid joins on the local model; validation/execution safeguards catch them safely, but the question fails rather than self-corrects (execution-stage failures have no automatic retry — open decision).
 - **Zero-child-row semantics** — INNER JOIN excludes parent entities with no child rows (e.g. 71 Chinook artists without albums); a LEFT JOIN preference is an open decision pending explicit evaluation.
 - **MCP transport is stdio only** — no HTTP transport; MCP tools serve the default (Chinook) dataset context.
 - **Retrieval grounding is lexical, not entailment** — document claims are verified by citation resolution + vocabulary overlap with the cited chunk, not full semantic entailment; numerical claims verify exact/near figures only.
 - **No pinned LLM seed** — benchmark runs exhibit a few cases of run-to-run churn.
-- **Single-node deployment** — Docker Compose dev topology; no horizontal scaling, auth, or multi-tenancy. Cloud deployment architecture was designed (Stage 18.1) but not yet implemented.
+- **Single-node deployment** — Docker Compose dev topology; no horizontal scaling, auth, or multi-tenancy. A cloud deployment architecture was designed but not yet implemented.
 
 ## License
 
@@ -232,7 +238,7 @@ No `LICENSE` file is present in this repository — all rights reserved. Contact
 
 ## Future Improvements
 
-- Stronger/pluggable LLM provider (the `agents/llm` interface already abstracts Ollama) — e.g. a 7B-class local model for the CPU-only target.
+- Improve OrbitIQ join accuracy — complex questions can produce invalid joins on the local model; validation catches them, but the question fails rather than self-corrects.
 - Propositional entailment for document claims (current check is lexical grounding).
 - MCP streamable-HTTP transport + per-dataset MCP contexts.
 - Query-result caching and async benchmark scheduling.
