@@ -793,6 +793,33 @@ def verify_semantic_sql(
             )
         )
 
+    # E7 — set-valued attribute question answered with per-record rows.
+    # "Which launch site and country was used ..." asks for the distinct
+    # set of attribute tuples; without DISTINCT/GROUP BY a join returns one
+    # row per underlying record (e.g. per mission) instead.
+    if getattr(ops, "distinct", False):
+        selects = list(ast.find_all(exp.Select))
+        has_distinct = any(
+            (s.args.get("distinct") is not None)
+            or any(isinstance(d, exp.Distinct) for d in s.expressions)
+            for s in selects
+        )
+        has_group_by = ast.find(exp.Group) is not None
+        if not has_distinct and not has_group_by:
+            diagnostics.append(
+                SemanticDiagnostic(
+                    severity="error",
+                    code="missing_distinct",
+                    message=(
+                        "The question asks for the distinct set of attribute "
+                        "values used, but the query has no DISTINCT or GROUP "
+                        "BY, so it returns one row per record. Add DISTINCT "
+                        "or GROUP BY on the requested attributes."
+                    ),
+                    tables=[],
+                )
+            )
+
     # W2 — aggregate reads a column from a table outside the analysis scope.
     for func in ast.find_all(exp.Func):
         if not isinstance(func, (exp.Count, exp.Sum, exp.Avg, exp.Min, exp.Max)):

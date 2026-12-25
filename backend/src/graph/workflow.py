@@ -34,6 +34,7 @@ import logging
 import time
 from typing import Any, Optional, TypedDict
 
+import sqlglot
 from langgraph.graph import END, START, StateGraph
 
 from backend.src.agents.answer import AnswerComposer, verify_answer
@@ -42,6 +43,7 @@ from backend.src.agents.text_to_sql.evidence_context import (
     DEFAULT_EVIDENCE_CONFIG,
     EvidencePromptConfig,
     build_evidence_context,
+    filter_evidence_for_question,
 )
 from backend.src.agents.text_to_sql.prompts import (
     SQL_CORRECTION_SYSTEM_PROMPT,
@@ -117,8 +119,59 @@ class GraphState(TypedDict, total=False):
     status: str  # pending|abstained|generation_failed|validation_failed|
     #          semantic_failed|execution_failed|completed
     error_message: Optional[str]
+    retry_stop_reason: Optional[str]  # why a further retry was prevented
     response: Optional[dict]
     _route: Optional[str]  # internal conditional-edge hint
+
+
+def _sql_fingerprint(sql: Optional[str]) -> Optional[str]:
+    """Canonical fingerprint used for retry-progress detection.
+
+    Returns the sqlglot-canonical PostgreSQL serialization when the SQL
+    parses as exactly one statement; otherwise a whitespace-collapsed
+    lowercase fallback so byte-identical LLM repeats are still caught.
+    Returns None for empty/non-string input so callers fail open to the
+    existing retry behaviour.
+    """
+    if not isinstance(sql, str) or not sql.strip():
+        return None
+    try:
+        statements = [
+            stmt
+            for stmt in sqlglot.parse(sql, dialect="postgres")
+            if stmt is not None
+        ]
+        if len(statements) == 1:
+            return statements[0].sql(dialect="postgres")
+    except Exception:
+        pass
+    return " ".join(sql.split()).lower()
+
+
+def _has_repeated_failure(
+    attempts_log: list[dict],
+    sql_key: Optional[str],
+    error_type: Optional[str],
+) -> bool:
+    """True when an earlier logged attempt already failed with the same
+    normalized SQL and the same error class.
+
+    A repeat under those conditions cannot progress: at temperature 0
+    the correction input is deterministic, so another identical failure
+    is guaranteed. Changed SQL or a changed error class returns False
+    and the retry proceeds exactly as before.
+    """
+    if sql_key is None or not error_type:
+        return False
+    for entry in attempts_log or []:
+        if entry.get("error_type") != error_type:
+            continue
+        prior_sql = entry.get("sql")
+        if prior_sql is None:
+            continue
+        if _sql_fingerprint(prior_sql) == sql_key:
+            return True
+    return False
 
 
 def _initial_state(
@@ -148,6 +201,7 @@ def build_datalens_graph(
     evidence_config: Optional[EvidencePromptConfig] = None,
     answer_composer: Optional[AnswerComposer] = None,
     inject_evidence: bool = True,
+    semantic_evaluator=None,
 ):
     """
     Compile the DataLens question workflow.
@@ -236,13 +290,24 @@ def build_datalens_graph(
                 logger.warning(
                     "graph retrieval failed: %s", type(exc).__name__
                 )
+        # Stage 17.3 evidence hygiene: NL→SQL example chunks answer their
+        # own questions; drop any whose SQL carries qualifiers (date
+        # predicates, entity literals, mismatched LIMITs, unsupported
+        # WHERE clauses) the user's question does not state. Retrieved
+        # evidence is still recorded in full; only the prompt injection
+        # set is filtered.
+        prompt_evidence = (
+            filter_evidence_for_question(evidence, state.get("question") or "")
+            if inject_evidence
+            else evidence
+        )
         # Stage 16: select + render the prompt-ready evidence block once.
         # Empty evidence yields block="" → the Stage 15 prompt is preserved
         # byte-for-byte (see evidence_context.build_evidence_context).
         # inject_evidence=False keeps retrieval for the response but never
         # injects evidence into prompts (Stage 15 ablation baseline).
         ev_ctx = (
-            build_evidence_context(evidence, config=evidence_cfg)
+            build_evidence_context(prompt_evidence, config=evidence_cfg)
             if inject_evidence
             else None
         )
@@ -361,7 +426,18 @@ def build_datalens_graph(
             is_retryable_validation_error(error_type)
             and state["attempt"] < state.get("max_attempts", max_attempts)
         ):
-            out["_route"] = "generate"
+            # Stage 17.4.2 P1: stop only when this exact normalized SQL
+            # already failed with the same error class — a guaranteed
+            # repeat. log[:-1] excludes the entry just appended.
+            if _has_repeated_failure(
+                log[:-1], _sql_fingerprint(state.get("sql")), error_type
+            ):
+                out["status"] = "validation_failed"
+                out["error_message"] = validation_error
+                out["retry_stop_reason"] = "repeated_sql"
+                out["_route"] = "finalize"
+            else:
+                out["_route"] = "generate"
         else:
             out["status"] = "validation_failed"
             out["error_message"] = validation_error
@@ -419,7 +495,19 @@ def build_datalens_graph(
         out["previous_sql"] = state.get("sql")
         out["previous_error"] = semantic_msg
         if state["attempt"] < state.get("max_attempts", max_attempts):
-            out["_route"] = "generate"
+            # Stage 17.4.2 P1: same non-progressing-repeat guard as
+            # `validate`, scoped to semantic-failure entries.
+            if _has_repeated_failure(
+                log[:-1],
+                _sql_fingerprint(state.get("sql")),
+                "SemanticVerificationError",
+            ):
+                out["status"] = "semantic_failed"
+                out["error_message"] = semantic_msg
+                out["retry_stop_reason"] = "repeated_sql_semantic"
+                out["_route"] = "finalize"
+            else:
+                out["_route"] = "generate"
         else:
             out["status"] = "semantic_failed"
             out["error_message"] = semantic_msg
@@ -549,12 +637,25 @@ def build_datalens_graph(
             return state
         if draft is None:
             return state
-        verified = verify_answer(
-            draft,
-            rows=execution.get("rows") or [],
-            analytics=state.get("analytics"),
-            evidence_items=state.get("selected_evidence") or [],
-        )
+        if semantic_evaluator is not None:
+            from backend.src.agents.answer.semantic_verifier import (
+                verify_answer_semantic,
+            )
+
+            verified = verify_answer_semantic(
+                draft,
+                rows=execution.get("rows") or [],
+                analytics=state.get("analytics"),
+                evidence_items=state.get("selected_evidence") or [],
+                evaluator=semantic_evaluator,
+            )
+        else:
+            verified = verify_answer(
+                draft,
+                rows=execution.get("rows") or [],
+                analytics=state.get("analytics"),
+                evidence_items=state.get("selected_evidence") or [],
+            )
         return {**state, "verified_answer": verified.model_dump(mode="json")}
 
     def _answer_summary(state: GraphState) -> str:
@@ -608,6 +709,7 @@ def build_datalens_graph(
             "verified_answer": state.get("verified_answer"),
             "answer_summary": _answer_summary(state),
             "error_message": state.get("error_message"),
+            "retry_stop_reason": state.get("retry_stop_reason"),
         }
         return {**state, "response": response}
 

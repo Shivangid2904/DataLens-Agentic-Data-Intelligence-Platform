@@ -31,6 +31,9 @@ class RequiredOperations(BaseModel):
     aggregation: bool = False
     aggregation_functions: List[str] = Field(default_factory=list)
     limit: Optional[int] = Field(default=None, ge=1)
+    # Set-valued attribute questions ("which sites/countries were used")
+    # ask for distinct entity tuples, not one row per underlying record.
+    distinct: bool = False
 
 
 class RelevantTable(BaseModel):

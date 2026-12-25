@@ -190,15 +190,23 @@ class TestValidationAndCorrection:
 
     @pytest.mark.asyncio
     async def test_retry_exhaustion(self, exec_mock):
-        pipeline, llm = await _pipeline(
-            lambda s, u: _json_sql("SELECT badcol FROM artist")
+        # Stage 17.4.2: identical failing SQL now short-circuits early,
+        # so exhaustion requires a *different* SQL each attempt.
+        responses = iter(
+            [
+                "SELECT badcol1 FROM artist",
+                "SELECT badcol2 FROM artist",
+                "SELECT badcol3 FROM artist",
+            ]
         )
+        pipeline, llm = await _pipeline(lambda s, u: _json_sql(next(responses)))
         graph = build_datalens_graph(pipeline)
         response = await run_question(graph, "List artist names")
 
         assert response["status"] == "validation_failed"
         assert response["attempts"] == pipeline.llm_settings.max_attempts
         assert len(llm.calls) == pipeline.llm_settings.max_attempts
+        assert response.get("retry_stop_reason") is None
         assert exec_mock.await_count == 0
 
 
@@ -235,14 +243,33 @@ class TestSemanticVerification:
 
     @pytest.mark.asyncio
     async def test_semantic_exhaustion_never_executes(self, exec_mock):
-        pipeline, llm = await _pipeline(
-            lambda s, u: _json_sql(_DISCONNECTED_SQL)
-        )
+        # Stage 17.4.2: identical failing SQL short-circuits early, so
+        # exhaustion uses distinct alias variants of the same flawed
+        # disconnected-join shape (same semantic error, different SQL).
+        variants = [
+            _DISCONNECTED_SQL,
+            (
+                "SELECT al.title, COUNT(tr.trackid) AS c "
+                "FROM track tr "
+                "JOIN album al ON tr.albumid = al.albumid "
+                "JOIN customer cu ON cu.customerid = 1"
+            ),
+            (
+                "SELECT x.title, COUNT(y.trackid) AS n "
+                "FROM track y "
+                "JOIN album x ON y.albumid = x.albumid "
+                "JOIN customer z ON z.customerid = 1"
+            ),
+        ]
+        responses = iter(variants)
+        pipeline, llm = await _pipeline(lambda s, u: _json_sql(next(responses)))
         graph = build_datalens_graph(pipeline)
         response = await run_question(graph, "List artist names")
 
         assert response["status"] == "semantic_failed"
         assert response["attempts"] == pipeline.llm_settings.max_attempts
+        assert len(llm.calls) == pipeline.llm_settings.max_attempts
+        assert response.get("retry_stop_reason") is None
         # CRITICAL: failed verification must never reach execution.
         assert exec_mock.await_count == 0
 

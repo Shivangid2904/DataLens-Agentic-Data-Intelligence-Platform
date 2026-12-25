@@ -172,3 +172,14 @@
   - Security regression suite `test_stage16_security.py` (injection, cross-dataset leakage, unsupported claims, safety controls intact).
 - **Results:** retrieval isolation 100% both datasets; graph ablation (150 runs) — OrbitIQ completion 40%→85–90%, matches 2→6; Chinook completion 83%→90%, matches 11→14; verified-answer claim grounding 0.824. Artifacts: `evaluation/results/stage16_final*/`, `docs/EVALUATION.md` §11.
 - **Pending:** optional stronger-model comparison (qwen2.5:7b-instruct recommended) — not downloaded.
+
+### Stage 17 — Evaluation Rigor & Accuracy Improvement
+- **Phase 17.1 — Reproducible evaluation:** Complete (2 independent repetitions authorized and executed; a third was not approved)
+  - `--rep-index` rotation offset + `evaluation/repro_metrics.py` + `evaluation/analyze_stage17_repro.py` + `backend/tests/test_stage17_repro.py` (19 tests).
+  - 300 new executions (`stage17_rep1_retry`, `stage17_rep2_retry`) + original Stage 16 run as third observation; artifacts in `evaluation/results/stage17_*/`.
+  - Finding: Stage 16 retrieval improvement replicated on both datasets in all runs; OrbitIQ retrieval/verified per-case outcomes identical across reps; A→B paired match delta positive in every run (+3..+5 Chinook, +4..+5 OrbitIQ). n=2 formal CIs are wide — indicative only.
+  - Interrupted first attempt preserved at `/tmp/stage17_rep1*` (excluded from statistics).
+- **Phase 17.2 — Semantic evidence verification:** Implemented (flag `DATALENS_SEMANTIC_VERIFICATION`, default off)
+  - `agents/answer/semantic_verifier.py` — four-way verdicts (SUPPORTED/CONTRADICTED/INSUFFICIENT/UNRESOLVABLE), batched LLM evaluator, strict fail-closed parsing, evidence budgets; lexical overlap demoted to diagnostics; numerical verification unchanged.
+  - Labelled benchmark (76 cases) + runner; measured: FAR 0.556→0.067 vs lexical baseline, supported recall 0.542, 24/69 parse-fail UNRESOLVABLE on llama3.2 — not yet default-on. Artifacts: `evaluation/results/stage17_semantic_eval_final/`; `docs/EVALUATION.md` §13.
+- **Pending:** Phase 17.3+ SQL-accuracy improvements (not started).

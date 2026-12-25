@@ -513,3 +513,169 @@ variance estimation, semantic-entailment evaluation of document claims.
 → **1,201 passed, 38 skipped, 0 failed**; frontend `tsc -b`/`oxlint` clean,
 62/62 node tests, production build OK. This supersedes the Stage-13-era
 1,100-test figure in §6.
+
+## 12. Stage 17 Phase 17.1 — reproducibility runs
+
+**Purpose:** measure run-to-run variance of the Stage 16 A/B/C graph
+benchmark before drawing conclusions from the single Stage 16 run.
+
+**Design:** identical harness, model (`llama3.2:latest`, Ollama), settings
+(max_attempts=3, strict comparison, 30s query timeout) and 50 cases
+(30 Chinook + 20 OrbitIQ). Two new independent repetitions executed with
+`--rep-index 1` and `--rep-index 2` (rotation offset per rep; warm-up per
+dataset per rep, excluded). The interrupted first attempt (`/tmp/stage17_rep1`)
+is preserved but excluded from statistics. The original Stage 16 run
+(`stage16_final`, no `rep_index` = offset 0) is reported alongside as the
+third observation; its controls are identical.
+
+**Commands:**
+
+```bash
+docker compose exec -T backend python evaluation/run_stage16_eval.py \
+  --graph-bench --rep-index N --output-dir /tmp/stage17_repN_retry
+python evaluation/analyze_stage17_repro.py \
+  --rep-dirs evaluation/results/stage17_rep1_retry,evaluation/results/stage17_rep2_retry \
+  --output-dir evaluation/results/stage17_reproducibility
+```
+
+**Results — exact-result matches / total cases (completed in parens where relevant):**
+
+| Dataset | Config | Stage 16 | Rep 1 | Rep 2 | Mean (3 runs) |
+|---|---|---|---|---|---|
+| Chinook | A baseline | 11/30 | 10/30 | 11/30 | 10.7 (35.6%) |
+| Chinook | B retrieval | 14/30 | 15/30 | 15/30 | 14.7 (48.9%) |
+| Chinook | C verified | 14/30 | 15/30 | 14/30 | 14.3 (47.8%) |
+| OrbitIQ | A baseline | 2/20 | 1/20 | 1/20 | 1.3 (6.7%) |
+| OrbitIQ | B retrieval | 6/20 | 6/20 | 6/20 | 6.0 (30.0%) |
+| OrbitIQ | C verified | 6/20 | 6/20 | 6/20 | 6.0 (30.0%) |
+| **All** | A / B / C | 13 / 20 / 20 | 11 / 21 / 21 | 12 / 21 / 20 | **12.0 / 21.3 / 20.7** |
+
+**Variability (2 new reps, t-dist 95% CI, n=2 — very wide, indicative only):**
+
+- Chinook match-rate-of-cases: baseline 0.350±0.024, retrieval 0.500±0.000,
+  verified 0.483±0.024. Retrieval/verified CIs are degenerate-to-wide;
+  n=2 cannot support significance claims.
+- OrbitIQ match-rate-of-cases: baseline 0.050±0.000, retrieval 0.300±0.000,
+  verified 0.300±0.000 — **identical across both new reps**.
+- Completion rate OrbitIQ: baseline 0.35±0.07 vs retrieval 0.875±0.04 —
+  the completion gap replicated exactly.
+
+**Paired A→B match deltas (same cases, per rep):** Chinook +3 (S16), +5
+(rep1), +4 (rep2); OrbitIQ +4, +5, +5. **Positive in every run.**
+
+**Per-question consistency (2 new reps):** OrbitIQ retrieval and verified
+identical outcomes on all 20 cases (6 always-match, 14 never-match, 0
+inconsistent). Chinook retrieval: 15 always / 15 never / 0 inconsistent;
+baseline 10/19/1; verified 14/15/1 — near-perfect stability.
+
+**Latency (median, ms):** Chinook baseline ~16.0s, retrieval ~31.0s,
+verified ~68.6s. OrbitIQ baseline ~48.4s, retrieval ~24.7s (fewer retries),
+verified ~84.3s. Verified ≈ 2.5–3.5× baseline median; retrieval is *faster*
+than baseline on OrbitIQ.
+
+**Failure categories (2 reps combined):** Chinook — sql_validation_failure
+dominant in all configs (baseline 4, retrieval 7, verified 7) + 3
+execution failures baseline-only. OrbitIQ — baseline sql_validation 22 +
+execution 2 + semantic_verification 2; retrieval sql_validation 4 +
+execution 1; verified sql_validation 5 + execution 1. Evidence injection
+mostly removes OrbitIQ schema-validation failures.
+
+**Interpretation:**
+
+- The Stage 16 improvement **replicated**: retrieval beat baseline on
+  exact-result matches in all 3 observations on both datasets, and the
+  OrbitIQ completion gap (35% vs ~88%) reproduced exactly.
+- OrbitIQ retrieval/verified outcomes were *case-for-case identical*
+  across both new reps — unusually stable for a nondeterministic model.
+- Only **2 new repetitions** were run (third not approved); combined with
+  the Stage 16 run this gives n=3 descriptive observations but the formal
+  CIs in `reproducibility_summary.json` use n=2 only. Treat all
+  uncertainty estimates as indicative, not confirmatory.
+- Differences of ±1–2 matches between reps are within LLM run-to-run
+  variance; the consistent direction and magnitude of the A→B gap is the
+  meaningful signal.
+
+**Artifacts:** `evaluation/results/stage17_rep1_retry/`,
+`stage17_rep2_retry/` (raw per-case JSON/CSV/JSONL + metadata),
+`stage17_reproducibility/` (aggregated JSON, per-case CSV, failure
+analysis, Markdown report). Interrupted `/tmp/stage17_rep1*` dirs
+preserved in-container, excluded from statistics. Stage 15/16 artifacts
+untouched.
+
+## 13. Stage 17.2 — Semantic evidence verification
+
+**What changed:** documentary claims no longer rely on lexical overlap for
+support. `verify_answer_semantic` (`backend/src/agents/answer/semantic_verifier.py`)
+runs the unchanged deterministic numerical check, then sends **every**
+documentary claim with ≥1 valid citation to a batched LLM evaluator
+(`LLMSemanticEvaluator`, one `llm.generate` call per answer, batch ≤ claims).
+Verdicts: `SUPPORTED | CONTRADICTED | INSUFFICIENT | UNRESOLVABLE`, mapped to
+the existing `ClaimStatus` (only SUPPORTED→supported). Lexical overlap is
+retained as diagnostics only (`lexical_pass`, `lexical_overlap_score`).
+
+**Controls:** server-generated C/EV ids; strict JSON validation (missing,
+duplicate or unexpected claim ids → whole batch UNRESOLVABLE; per-claim bad
+evidence refs → that claim UNRESOLVABLE); evidence-budget overflow →
+UNRESOLVABLE; evaluator errors → UNRESOLVABLE; claims with no valid
+citations → deterministic INSUFFICIENT without an LLM call.
+
+**Flag:** `DATALENS_SEMANTIC_VERIFICATION` (default **0** = disabled →
+byte-identical Stage 16 path). Requires `DATALENS_ANSWER_COMPOSITION=1`.
+
+**Labelled benchmark:** `evaluation/datasets/semantic_verification_benchmark.json`
+— 76 cases (70 documentary + 6 numerical) across entailed, paraphrase,
+high-overlap contradiction, insufficient, irrelevant/invalid citations,
+partial support, multi-source support/contradiction, injection and
+numerical-boundary categories. Runner:
+`evaluation/run_semantic_verification_eval.py` (batches of 4 claims/call,
+2 repetitions, llama3.2:latest, temperature 0).
+
+**Measured results (batch=4, 2 reps — identical, temperature=0):**
+
+| Metric | Semantic verifier | Lexical baseline (Stage 16) |
+|---|---|---|
+| SUPPORTED precision / recall | 0.812 / 0.542 | 0.490 / 1.000 |
+| CONTRADICTED precision / recall | 1.000 / 0.333 | n/a (no verdict) |
+| INSUFFICIENT accuracy | 0.303 | n/a |
+| False acceptance rate | **0.067** | **0.556** |
+| False rejection rate | 0.458 | 0.000 |
+| Citation grounding (supported preds.) | 1.000 | — |
+| Numerical cases | 6/6 correct | 6/6 |
+| Verdict flips across reps | 0/76 | — |
+
+Per-class accuracy highlights: injection 0.83, invalid_citation 1.00,
+multi_source_support 0.60; weak spots: insufficient 0.00,
+irrelevant_citation 0.00, multi_source_contradiction 0.20,
+contradicted_overlap 0.40.
+
+**Dominant failure mode:** strict-parser batch failures — 24/69 labelled
+documentary claims ended UNRESOLVABLE because llama3.2 omitted/duplicated
+claim ids in ~3 of 18 batches (batch=8 was worse: 32/70). Fail-closed worked
+as designed; it is the main limiter of measured accuracy, not semantic
+judgment. Smaller batches reduce but do not eliminate this on a 3B CPU
+model.
+
+**Latency (measured, not the earlier estimate):** ~470–500 s total
+semantic-evaluation time per 70-claim rep ≈ **~25 s per 4-claim batch**
+(range 8–65 s); numerical-only batches add ~0 s (no LLM call). Per-answer
+production overhead ≈ one batched call (~25–65 s typical) **only when
+unresolved documentary claims exist and the flag is on**.
+
+**Interpretation (honest):** semantic verification cuts false acceptance
+~8× (0.556→0.067) at the cost of false rejection (0.458) driven largely by
+parse failures and a conservative evaluator. It correctly rejects
+high-overlap contradictions the lexical check would accept, and never
+fabricates support. It is **not yet accurate enough to enable by default**;
+recommended next step is a larger instruct model or per-claim evaluation
+for the residue, plus parser-repair before fail-closed.
+
+**Artifacts:** `evaluation/results/stage17_semantic_eval/` (batch=8 probe),
+`stage17_semantic_eval_b4/` (batch=4 probe), `stage17_semantic_eval_final/`
+(canonical: batch=4 × 2 reps + per-rep checkpoints + report).
+
+**Limitations:** n=2 reps (deterministic temperature → identical verdicts,
+so consistency is trivially perfect and says nothing about stochastic
+variance); lexical baseline is binary so four-way metrics are one-sided;
+UNRESOLVABLE conflates evaluator-omission, parse failure and genuine
+ambiguity; token usage unavailable (LLMCompletion has no usage fields);
+numerical proposition-level verification remains deferred.

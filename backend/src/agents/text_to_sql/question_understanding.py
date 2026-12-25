@@ -121,6 +121,43 @@ _TEMPORAL_SERIES_RE = re.compile(
     re.IGNORECASE,
 )
 
+#: A single concrete period ("during the year 2011", "in 2011", "for Q1 2020")
+#: is a row filter, NOT a multi-period series. Without this guard the
+#: temporal-series detector treats "during the year 2011" as a trend and the
+#: generator is forced into GROUP BY/ORDER BY on a scalar aggregate.
+_SINGLE_PERIOD_RE = re.compile(
+    r"\b(?:during|in|for|of|from|since|until|through)\s+(?:the\s+)?"
+    r"(?:(?:year|month|quarter|week|day)\s+)?"
+    r"(?:(?:19|20)\d{2}|q[1-4]\s+(?:of\s+)?(?:(?:19|20)\d{2}))\b"
+    r"|\b(?:(?:19|20)\d{2})\s*[-–]\s*(?:(?:19|20)?\d{2})\b",
+    re.IGNORECASE,
+)
+
+#: Comparative/range filters that imply a WHERE clause even without quotes,
+#: a bare year, or an explicit comparison operator ("more than 1.00",
+#: "at least 5", "costs over 2").
+_COMPARATIVE_FILTER_RE = re.compile(
+    r"\b(?:more|less|fewer|greater|higher|lower)\s+than\b"
+    r"|\bat\s+(?:least|most)\b"
+    r"|\bexceeds?\b"
+    r"|\b(?:above|below|over|under)\s+(?:[$€£]?\d|the\s+(?:average|mean|max|maximum|min|minimum))\b",
+    re.IGNORECASE,
+)
+
+#: Rate/ratio/percentage measures imply AVG (or SUM/COUNT) aggregation.
+_RATE_MEASURE_RE = re.compile(r"\b(?:rate|ratio|percentage|percent)\b", re.IGNORECASE)
+
+#: Set-valued attribute questions ("which X and Y was used ...") ask for
+#: distinct entity tuples rather than one row per underlying record.
+_DISTINCT_ENTITY_RE = re.compile(
+    r"\bwhich\b[^?.!]*\b(?:was|were)\s+"
+    r"(?:used|served|flown|launched|involved|recorded|utilized|utilised)\b"
+    r"|\bwhat\b[^?.!]*\b(?:was|were)\s+"
+    r"(?:used|served|flown|launched|involved|recorded|utilized|utilised)\b"
+    r"|\bset\s+of\b",
+    re.IGNORECASE,
+)
+
 
 def _split_identifier(name: str) -> list[str]:
     """Split snake_case, camelCase, and known compound suffixes like *id/*date/*name."""
@@ -288,7 +325,7 @@ class SchemaAwareQuestionAnalyzer:
         ops, detected_metrics = self._detect_operations(q_clean, raw_tokens)
 
         # Score tables & columns
-        table_scores, table_matches = self._score_tables(
+        table_scores, table_matches, table_anchors = self._score_tables(
             expanded_tokens,
             content_tokens,
             retrieved_table_boosts,
@@ -335,10 +372,22 @@ class SchemaAwareQuestionAnalyzer:
         # metrics. They REMAIN in relevant_tables — the focused validator
         # and join discovery still see them — but build_schema_context
         # omits their columns from the prompt. The leader always survives.
+        #
+        # Stage 17.3 targeted fix: a table with NO first-class identity
+        # signal (no table-name token, compound, doc, or retrieval match —
+        # only shared column tokens such as a second `unitprice`) needs a
+        # stronger score (>= 50% of the leader) to keep its columns in the
+        # prompt. This keeps catalogue-vs-line-item and entity-vs-org-level
+        # measure ambiguities from reaching the generator while preserving
+        # genuinely corroborated context tables.
         top_score = ranked_tables[0][1]
         relevance_cutoff = max(1.0, 0.30 * top_score)
+        corroboration_cutoff = max(relevance_cutoff, 0.50 * top_score)
         context_table_names = [
-            t for t, sc in ranked_tables if sc >= relevance_cutoff
+            t
+            for t, sc in ranked_tables
+            if sc >= relevance_cutoff
+            and (table_anchors.get(t, False) or sc >= corroboration_cutoff)
         ][:5]
 
         # Discover foreign-key relationships & shortest join paths (including bridge tables)
@@ -449,21 +498,34 @@ class SchemaAwareQuestionAnalyzer:
         content_tokens: List[str],
         retrieved_boosts: Dict[str, float],
         compound_forms: Optional[Set[str]] = None,
-    ) -> Tuple[Dict[str, float], Dict[str, Set[str]]]:
+    ) -> Tuple[Dict[str, float], Dict[str, Set[str]], Dict[str, bool]]:
+        """
+        Returns (scores, matches, anchored).
+
+        `anchored` marks tables with a first-class identity signal — a
+        table-name token, a compound multi-word match, a schema-doc
+        description overlap, or a retrieval boost. Tables matched ONLY via
+        shared column tokens (e.g. `invoiceline` surfacing for a "track
+        price" question through its own `unitprice`/`trackid` columns) are
+        weak evidence and get a higher bar for prompt-context inclusion.
+        """
         scores: Dict[str, float] = {}
         matches: Dict[str, Set[str]] = {}
+        anchored: Dict[str, bool] = {}
         compounds = compound_forms or set()
 
         for tbl in self.schema.tables:
             tname = tbl.table_name.lower()
             score = retrieved_boosts.get(tname, 0.0)
             matched: set[str] = set()
+            is_anchored = score > 0.0
 
             t_tokens = set(_split_identifier(tname)) | {_singularize(tname)}
             direct_t = t_tokens.intersection(expanded_tokens)
             if direct_t:
                 score += 3.0 * len(direct_t)
                 matched.update(direct_t)
+                is_anchored = True
 
             # Compound match: the table identifier (or one of its tokens)
             # appears as a concatenation of consecutive question tokens.
@@ -475,6 +537,7 @@ class SchemaAwareQuestionAnalyzer:
             if compound_hit and not direct_t:
                 score += 3.0
                 matched.add(tname)
+                is_anchored = True
 
             # Column matches contribute to table relevance
             for col in tbl.columns:
@@ -494,12 +557,14 @@ class SchemaAwareQuestionAnalyzer:
                 if desc_overlap:
                     score += 0.5 * len(desc_overlap)
                     matched.update(desc_overlap)
+                    is_anchored = True
 
             if score > 0:
                 scores[tname] = score
                 matches[tname] = matched
+                anchored[tname] = is_anchored
 
-        return scores, matches
+        return scores, matches, anchored
 
     def _select_columns(
         self,
@@ -683,6 +748,12 @@ class SchemaAwareQuestionAnalyzer:
         if tok_set.intersection({"average", "avg", "mean"}):
             agg_funcs.append("AVG")
             metrics.append("average")
+        # Rate/ratio/percentage measures ("success rate", "conversion
+        # ratio") are averages over the underlying rows — AVG of a flag or
+        # SUM/COUNT — not lookups of pre-aggregated score columns.
+        if _RATE_MEASURE_RE.search(q_lower) and "AVG" not in agg_funcs:
+            agg_funcs.append("AVG")
+            metrics.append("rate/ratio")
         # Explicit aggregate wording only — ranking superlatives ("longest",
         # "highest", "most") describe ORDER BY ... LIMIT, not GROUP BY
         # aggregates, so they intentionally do not add MAX/MIN here.
@@ -710,7 +781,13 @@ class SchemaAwareQuestionAnalyzer:
         # Temporal-series questions ("change by decade", "missions per year",
         # "trend over time") imply COUNT + GROUP BY on the time bucket +
         # chronological ORDER BY even without explicit aggregate wording.
-        temporal_series = bool(_TEMPORAL_SERIES_RE.search(q_lower))
+        # A single concrete period ("during the year 2011", "in 2015-2020")
+        # is a row filter, not a series — it must not force ordering on a
+        # scalar aggregate.
+        temporal_series = bool(
+            _TEMPORAL_SERIES_RE.search(q_lower)
+            and not _SINGLE_PERIOD_RE.search(q_lower)
+        )
         if temporal_series:
             if "COUNT" not in agg_funcs and "SUM" not in agg_funcs:
                 agg_funcs.append("COUNT")
@@ -722,14 +799,25 @@ class SchemaAwareQuestionAnalyzer:
             or order_by and temporal_series
         )
 
-        # WHERE detection
+        # WHERE detection: quoted literals, bare years, comparison
+        # operators, comparative phrases ("more than 1.00"), range words,
+        # and proper-noun entity filters ("flown by SpaceX").
         has_where = bool(
             re.search(r"['\"].*?['\"]", question)
             or re.search(r"\b(19|20)\d{2}\b", q_lower)
             or re.search(r"[><=]", q_lower)
+            or _COMPARATIVE_FILTER_RE.search(q_lower)
+            or re.search(r"\b(?:by|for|from|of)\s+[A-Z][A-Za-z0-9_]*", question)
             or tok_set.intersection(
                 {"where", "from", "after", "before", "between", "greater", "above", "below", "only"}
             )
+        )
+
+        # Set-valued attribute questions ("which launch site and country
+        # was used ...") return distinct entity tuples, not one row per
+        # record — DISTINCT or GROUP BY on the requested attributes.
+        distinct = bool(
+            _DISTINCT_ENTITY_RE.search(q_lower) or "distinct" in tok_set
         )
 
         # LIMIT detection (e.g. "top 5", "first 10")
@@ -747,6 +835,7 @@ class SchemaAwareQuestionAnalyzer:
                 aggregation=aggregation,
                 aggregation_functions=agg_funcs,
                 limit=limit,
+                distinct=distinct,
             ),
             metrics,
         )

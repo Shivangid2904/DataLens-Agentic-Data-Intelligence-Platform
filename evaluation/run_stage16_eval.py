@@ -486,6 +486,7 @@ async def _eval_graph_bench(
     datasets: List[str],
     max_cases: Optional[int],
     out_dir: Optional[Path] = None,
+    rep_index: int = 0,
 ) -> Dict[str, Any]:
     """Run benchmark cases through the compiled graph per ablation.
 
@@ -581,9 +582,10 @@ async def _eval_graph_bench(
                 ),
                 "execution_order": (
                     "per-case rotation over baseline/retrieval/verified "
-                    "(A-B-C, B-C-A, C-A-B); every case row records seq, "
-                    "started_at and finished_at"
+                    "(A-B-C, B-C-A, C-A-B) offset by rep_index; every case "
+                    "row records seq, started_at and finished_at"
                 ),
+                "rep_index": rep_index,
             },
             "ablation": {},
             "cases": case_rows_by_ab,
@@ -605,7 +607,9 @@ async def _eval_graph_bench(
         run_seq = 0
         for case_index, case in enumerate(cases):
             order = [
-                ablation_names[(case_index + j) % len(ablation_names)]
+                ablation_names[
+                    (case_index + rep_index + j) % len(ablation_names)
+                ]
                 for j in range(len(ablation_names))
             ]
             for ab_name in order:
@@ -796,7 +800,8 @@ async def _main_async(args: argparse.Namespace) -> int:
     if args.graph_bench:
         datasets = [d.strip() for d in args.datasets.split(",") if d.strip()]
         sections["graph_ablation"] = await _eval_graph_bench(
-            datasets, args.max_cases, out_dir=out_dir
+            datasets, args.max_cases, out_dir=out_dir,
+            rep_index=getattr(args, "rep_index", 0),
         )
 
     payload = {
@@ -899,6 +904,13 @@ def main() -> int:
         type=int,
         default=None,
         help="Limit cases per dataset for --graph-bench smoke runs.",
+    )
+    parser.add_argument(
+        "--rep-index",
+        type=int,
+        default=0,
+        help="Repetition index for --graph-bench; offsets the per-case "
+        "A/B/C rotation so repeated runs do not share execution order.",
     )
     parser.add_argument(
         "--output-dir",

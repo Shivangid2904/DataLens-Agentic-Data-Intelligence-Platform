@@ -19,6 +19,7 @@ generation and correction prompts:
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
@@ -208,6 +209,137 @@ def build_evidence_block(
     return build_evidence_context(evidence, config=config).block
 
 
+# ── Stage 17.3: evidence hygiene ─────────────────────────────────────────────
+#
+# Retrieved NL→SQL examples answer *their own* questions. When one is
+# injected verbatim into the prompt, qualifiers that exist only in the
+# example (a "during 2013" date predicate, a `WHERE name = 'SpaceX'`
+# literal, a `LIMIT 10` that does not match the requested top-N) leak into
+# the generated SQL. `filter_evidence_for_question` drops example items
+# whose SQL carries qualifiers the user's question does not state. Schema
+# docs, glossary entries, and non-SQL content are never filtered — only
+# items that embed a `SQL:` statement are inspected, and only on the
+# qualifiers below.
+
+_YEAR_LITERAL_RE = re.compile(r"\b(?:19|20)\d{2}\b")
+_SQL_LINE_RE = re.compile(r"^SQL:\s*(.+)$", re.IGNORECASE | re.MULTILINE)
+_LIMIT_RE = re.compile(r"\bLIMIT\s+(\d+)\b", re.IGNORECASE)
+_QUESTION_LIMIT_RE = re.compile(
+    r"\b(?:top|first|limit|latest|last)\s+(\d+)\b", re.IGNORECASE
+)
+_QUOTED_LITERAL_RE = re.compile(r"'([^']{1,120})'")
+_WHERE_RE = re.compile(r"\bWHERE\b", re.IGNORECASE)
+_DATE_LITERAL_RE = re.compile(r"(?:19|20)\d{2}-\d{2}-\d{2}", re.IGNORECASE)
+
+#: Question-side filter signals. If an example's SQL has a WHERE clause but
+#: the question shows none of these, the example's predicate set is
+#: unsupported and the item is dropped.
+_FILTER_SIGNAL_RE = re.compile(
+    r"['\"]"
+    r"|\b(?:19|20)\d{2}\b"
+    r"|\b(?:more|less|fewer|greater|higher|lower)\s+than\b"
+    r"|\bat\s+(?:least|most)\b"
+    r"|\bexceeds?\b"
+    r"|\b(?:above|below|over|under|between|after|before|since|until|during|only|where|filter\w*|excluding|except)\b"
+    r"|\b(?:from|in|for|of|by)\s+[A-Z][A-Za-z0-9_]*",
+    re.IGNORECASE,
+)
+
+
+def _example_sql(item: Dict[str, Any]) -> Optional[str]:
+    """
+    Extract the embedded SQL statement from an NL→SQL example item.
+
+    Only chunks with an explicit ``SQL:`` line (the NL→SQL example format)
+    are inspected; schema docs and glossary chunks return None and always
+    pass through the hygiene filter.
+    """
+    content = str(item.get("content") or "")
+    match = _SQL_LINE_RE.search(content)
+    if match:
+        return match.group(1).strip()
+    return None
+
+
+def _unsupported_example_reason(sql: str, question: str) -> Optional[str]:
+    """
+    Return why an example's SQL is unsafe to inject for `question`, or None.
+
+    Checks, in order: unsupported year/date literals, LIMIT mismatch,
+    unsupported quoted literals, and WHERE-without-filter-signal.
+    """
+    q = question or ""
+    q_lower = q.lower()
+
+    # 1. Year literals in the example SQL must appear in the question.
+    sql_years = set(_YEAR_LITERAL_RE.findall(sql))
+    q_years = set(_YEAR_LITERAL_RE.findall(q))
+    extra_years = sql_years - q_years
+    if extra_years:
+        return f"example SQL filters on year(s) {sorted(extra_years)} not present in the question"
+
+    # 2. LIMIT must match the question's requested top-N (or be absent
+    #    when the question requests none).
+    limit_match = _LIMIT_RE.search(sql)
+    if limit_match:
+        example_limit = limit_match.group(1)
+        q_limit_match = _QUESTION_LIMIT_RE.search(q)
+        q_limit = q_limit_match.group(1) if q_limit_match else None
+        if q_limit != example_limit:
+            return (
+                f"example SQL uses LIMIT {example_limit} but the question "
+                f"requests {'top-' + q_limit if q_limit else 'no limit'}"
+            )
+
+    # 3. Quoted literals in the example SQL must appear in the question —
+    #    they are entity/value filters (names, statuses, countries). Date
+    #    literals are already covered by the year check above.
+    for literal in _QUOTED_LITERAL_RE.findall(sql):
+        lit = literal.strip()
+        if not lit or _DATE_LITERAL_RE.fullmatch(lit):
+            continue
+        if lit.lower() not in q_lower:
+            return f"example SQL filters on literal '{lit}' not present in the question"
+
+    # 4. A WHERE clause with no question-side filter signal is unsupported.
+    if _WHERE_RE.search(sql) and not _FILTER_SIGNAL_RE.search(q):
+        return "example SQL has a WHERE clause but the question states no filter"
+
+    return None
+
+
+def filter_evidence_for_question(
+    evidence: Optional[Iterable[Dict[str, Any]]],
+    question: str,
+) -> List[Dict[str, Any]]:
+    """
+    Drop NL→SQL example items whose embedded SQL carries qualifiers the
+    question does not state (date predicates, entity literals, mismatched
+    LIMITs, unsupported WHERE clauses).
+
+    Non-example evidence (schema docs, glossary terms) and malformed items
+    pass through unchanged. Order is preserved; this never raises.
+    """
+    if not evidence:
+        return []
+    kept: List[Dict[str, Any]] = []
+    for item in evidence:
+        if not isinstance(item, dict):
+            continue
+        try:
+            sql = _example_sql(item)
+            if sql is None:
+                kept.append(item)
+                continue
+            reason = _unsupported_example_reason(sql, question or "")
+            if reason is None:
+                kept.append(item)
+        except Exception:
+            # Hygiene filtering is best-effort; never drop evidence on error.
+            kept.append(item)
+    return kept
+
+
 __all__ = [
     "DEFAULT_EVIDENCE_CONFIG",
     "DEFAULT_EVIDENCE_TOP_K",
@@ -218,5 +350,6 @@ __all__ = [
     "EvidencePromptConfig",
     "build_evidence_block",
     "build_evidence_context",
+    "filter_evidence_for_question",
     "select_evidence",
 ]

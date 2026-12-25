@@ -651,6 +651,67 @@ class SQLValidator:
                         f"Join {left_ref[0]}.{left_ref[1]} = {right_ref[0]}.{right_ref[1]} "
                         "does not match a declared foreign key."
                     )
+        self._check_implicit_join_predicates(
+            ast, scope_by_expr, root_scope, allowed_pairs
+        )
+
+    def _check_implicit_join_predicates(
+        self,
+        ast: exp.Expression,
+        scope_by_expr: dict,
+        root_scope,
+        allowed_pairs: set[tuple[str, str, str, str]],
+    ) -> None:
+        """
+        Comma joins and WHERE-clause equijoins are implicit joins: enforce
+        the same declared-foreign-key rule as explicit JOIN ... ON.
+
+        Only column-to-column equalities owned by a SELECT's own WHERE are
+        checked. Comparisons inside nested subqueries/CTEs belong to their
+        own scope, correlated outer references do not resolve to a physical
+        source and stay permissive, CTE/derived-table columns are likewise
+        unresolved, and same-source comparisons (e.g. ``a.x = a.y``) are
+        row-local filters rather than joins.
+        """
+        for select in ast.find_all(exp.Select):
+            where = select.args.get("where")
+            if where is None:
+                continue
+            for comparison in where.find_all(exp.EQ):
+                if not self._predicate_owned_by_select(comparison, select):
+                    continue
+                left = self._unwrap_column(comparison.left)
+                right = self._unwrap_column(comparison.right)
+                if left is None or right is None:
+                    continue
+                left_ref = self._resolve_physical_column(
+                    left, scope_by_expr, root_scope
+                )
+                right_ref = self._resolve_physical_column(
+                    right, scope_by_expr, root_scope
+                )
+                if left_ref is None or right_ref is None:
+                    continue
+                if left_ref[0] == right_ref[0]:
+                    continue
+                if (left_ref[1], left_ref[2], right_ref[1], right_ref[2]) not in allowed_pairs:
+                    raise InvalidRelationshipError(
+                        f"Join condition {left_ref[1]}.{left_ref[2]} = "
+                        f"{right_ref[1]}.{right_ref[2]} in WHERE does not match "
+                        "a declared foreign key."
+                    )
+
+    @staticmethod
+    def _predicate_owned_by_select(
+        predicate: exp.Expression, select: exp.Select
+    ) -> bool:
+        """True when `predicate` belongs to `select`'s own WHERE clause."""
+        current = predicate.parent
+        while current is not None:
+            if isinstance(current, (exp.Subquery, exp.Select, exp.Join, exp.CTE)):
+                return current is select
+            current = current.parent
+        return False
 
     def _check_using_join(
         self,
@@ -751,24 +812,43 @@ class SQLValidator:
             return current
         return None
 
-    def _physical_column(self, column: exp.Column, scope_by_expr: dict, root_scope):
+    def _resolve_physical_column(
+        self, column: exp.Column, scope_by_expr: dict, root_scope
+    ) -> Optional[tuple[str, str, str]]:
+        """
+        Resolve a column reference to ``(source_alias, table_name,
+        column_name)`` when it is backed by a physical table in scope.
+        CTEs, derived tables, and ambiguous or unresolvable references
+        return ``None`` — they are covered by the column check or are
+        intentionally permissive for relationship validation.
+        """
         scope = self._scope_for(column, scope_by_expr, root_scope)
         sources = {alias.lower(): source for alias, source in scope.sources.items()}
         qualifier = (column.table or "").strip().lower()
         if qualifier:
+            alias = qualifier
             source = sources.get(qualifier)
         else:
             name = (column.name or "").strip().lower()
             matches = [
-                source
-                for source in sources.values()
+                key
+                for key, source in sources.items()
                 if isinstance(source, exp.Table)
                 and name in (self.known_columns or {}).get(source.name.lower(), frozenset())
             ]
-            source = matches[0] if len(matches) == 1 else None
+            if len(matches) != 1:
+                return None
+            alias = matches[0]
+            source = sources[alias]
         if not isinstance(source, exp.Table):
             return None
-        return source.name.lower(), (column.name or "").strip().lower()
+        return alias, source.name.lower(), (column.name or "").strip().lower()
+
+    def _physical_column(self, column: exp.Column, scope_by_expr: dict, root_scope):
+        resolved = self._resolve_physical_column(column, scope_by_expr, root_scope)
+        if resolved is None:
+            return None
+        return resolved[1], resolved[2]
 
     def _predicate_belongs_to_join(self, comparison: exp.Expression, join: exp.Join) -> bool:
         current = comparison.parent
